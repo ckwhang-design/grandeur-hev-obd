@@ -300,7 +300,7 @@ class MainActivity : Activity() {
         cbDemo.isChecked = manager?.demoMode ?: false
         cbDemo.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("demo_mode", checked).apply()
-            manager?.setDemoMode(checked)
+            manager?.updateDemoMode(checked)
         }
 
         val scalePercent = (textScaleValue * 100f).toInt().coerceIn(50, 150)

@@ -104,7 +104,7 @@ class ObdManager(
         reconnectRequested = true
     }
 
-    fun setDemoMode(on: Boolean) {
+    fun updateDemoMode(on: Boolean) {
         demoMode = on
     }
 
