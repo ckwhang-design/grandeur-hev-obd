@@ -11,11 +11,11 @@ import java.util.Locale
 import kotlin.math.min
 
 /**
- * 배터리 잔량(SOC) 박스 (v1.4).
+ * 배터리팩 잔량(SOC) 박스 (v1.4).
  *
  * 상단 중앙(`배터리팩 전류`) · 상단 우측(`배터리팩 전압`) 게이지의 경계선 위, 상단 줄 하단에
  * 붙는 매트 검정(#050607) + 1dp 단선(#4A5568) 박스. (v1.2 가용전력 박스와 같은 위치·크기)
- *  - 1행: `배터리 잔량` (선명한 흰색)
+ *  - 1행: `배터리팩 잔량` (선명한 흰색)
  *  - 2행: `36.0%` (숫자 크게, `%` 살짝 작게, 기본 연녹색 #AEEA00)
  *    - 25% 미만: 주황(#FFAB40), 15% 미만: 빨강(#FF5252)으로 바뀌어 직관적
  *  - 미수신이면 `--.-%` (회청색)
@@ -74,7 +74,7 @@ class SocBoxView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         paint.textSize = start
         var size = start
         while (size > 8f && paint.measureText(text) > maxWidth) {
-            size -= 1.5f
+            size -= 1.0f
             paint.textSize = size
         }
         return size
@@ -96,9 +96,9 @@ class SocBoxView @JvmOverloads constructor(context: Context, attrs: AttributeSet
 
         val cx = w / 2f
 
-        // 1행: 배터리 잔량
-        val titleText = "배터리 잔량"
-        val titleSize = fitSize(titlePaint, titleText, min(h * 0.20f * textScale, h * 0.22f), w * 0.88f)
+        // 1행: 배터리팩 잔량 (v1.4.4 — 8자로 늘어난 만큼 좌우 여백을 줄여 글자를 키운다)
+        val titleText = "배터리팩 잔량"
+        val titleSize = fitSize(titlePaint, titleText, min(h * 0.20f * textScale, h * 0.22f), w * 0.95f)
         val titleCenterY = h * 0.235f
         canvas.drawText(titleText, cx, baseline(titlePaint, titleCenterY), titlePaint)
 
