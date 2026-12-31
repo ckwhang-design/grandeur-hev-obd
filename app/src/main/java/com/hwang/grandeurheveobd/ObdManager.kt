@@ -7,7 +7,10 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Looper
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -50,6 +53,16 @@ class ObdManager(
 
     @Volatile
     private var cacheResetRequested: Boolean = false
+
+    // v1.4.6: 화면이 켜져 있는 동안 실시간 GPS 위치를 받아 고도를 갱신한다.
+    @Volatile
+    private var latestGpsAltitude: Double? = null
+
+    private val gpsListener = object : LocationListener {
+        override fun onLocationChanged(loc: Location) {
+            if (loc.hasAltitude()) latestGpsAltitude = loc.altitude
+        }
+    }
 
     val isConnected: Boolean
         get() = connected
@@ -110,6 +123,37 @@ class ObdManager(
 
     fun resetSourceCache() {
         cacheResetRequested = true
+    }
+
+    // ------------------------------------------------------------------ 실시간 GPS 고도 (v1.4.6)
+
+    /**
+     * 화면이 보이는 동안(Activity onResume)만 GPS_PROVIDER 실시간 위치를 5초·10 m 간격으로 받는다.
+     * 위치 권한이 있을 때만 등록하며, 화면이 내려가면 stopGpsUpdates()로 즉시 해제한다(배터리 소모 0).
+     */
+    fun startGpsUpdates() {
+        try {
+            if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                return
+            }
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000L, 10f, gpsListener, Looper.getMainLooper())
+        } catch (e: SecurityException) {
+            // 권한 없음 -> 무시
+        } catch (e: Exception) {
+            // GPS 비활성 등 -> 기존 getLastKnownLocation 폴백 사용
+        }
+    }
+
+    fun stopGpsUpdates() {
+        try {
+            val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+            lm.removeUpdates(gpsListener)
+        } catch (e: SecurityException) {
+            // 무시
+        } catch (e: Exception) {
+            // 무시
+        }
     }
 
     // ------------------------------------------------------------------ 페어링 기기 목록
@@ -348,6 +392,8 @@ class ObdManager(
     }
 
     private fun readGpsAltitude(): Double? {
+        // v1.4.6: 실시간 listener 값 우선, 아직 없으면 기존처럼 마지막 알려진 위치로 폴백
+        latestGpsAltitude?.let { return it }
         try {
             if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                 return null

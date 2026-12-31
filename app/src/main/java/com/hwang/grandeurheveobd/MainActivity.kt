@@ -253,6 +253,14 @@ class MainActivity : Activity() {
         super.onResume()
         // v1.4.5: 다른 앱을 다녀와도 폰 시스템(자동 밝기) 설정을 그대로 따른다
         applySystemBrightness()
+        // v1.4.6: 화면이 보이는 동안 실시간 GPS 고도 갱신 시작
+        manager?.startGpsUpdates()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // v1.4.6: 화면이 내려가면 GPS 수신기를 즉시 꺼 배터리 소모를 없앤다
+        manager?.stopGpsUpdates()
     }
 
     private fun enterImmersive() {
@@ -653,6 +661,7 @@ class MainActivity : Activity() {
         }
         if (instance === this) instance = null
         uiHandler.removeCallbacksAndMessages(null)
+        manager?.stopGpsUpdates()
         manager?.stop()
         super.onDestroy()
     }

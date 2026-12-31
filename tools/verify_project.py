@@ -325,6 +325,25 @@ ok('putFloat("brightness"' not in main_kt, "MainActivity 에 구 밝기 prefs �
 bright_label = "화면 밝기: 폰 자동/시스템 설정 따름"
 ok(bright_label in main_kt, f"MainActivity 밝기 라벨 '{bright_label}' 없음")
 ok("if (!fromUser) return" in main_kt, "밝기 슬라이더가 사용자 조작(fromUser)일 때만 적용되지 않음")
+# v1.4.6: 화면이 켜져 있는 동안만 실시간 GPS 고도 갱신 (requestLocationUpdates 5초·10m), 내려가면 즉시 해제
+obd_mgr_kt = read(os.path.join(JAVA_DIR, "ObdManager.kt"))
+ok("import android.location.LocationListener" in obd_mgr_kt and "import android.os.Looper" in obd_mgr_kt,
+   "ObdManager 에 LocationListener/Looper import 없음")
+ok("private var latestGpsAltitude: Double? = null" in obd_mgr_kt, "ObdManager 에 latestGpsAltitude 없음")
+ok("fun startGpsUpdates()" in obd_mgr_kt, "ObdManager 에 startGpsUpdates() 없음")
+ok("fun stopGpsUpdates()" in obd_mgr_kt, "ObdManager 에 stopGpsUpdates() 없음")
+ok("requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000L, 10f, gpsListener, Looper.getMainLooper())" in obd_mgr_kt,
+   "ObdManager 에 requestLocationUpdates(GPS_PROVIDER, 5000L, 10f, ..., Looper.getMainLooper()) 없음")
+ok("override fun onLocationChanged(loc: Location)" in obd_mgr_kt and "loc.hasAltitude()" in obd_mgr_kt,
+   "ObdManager 에 onLocationChanged(loc) hasAltitude 고도 저장 없음")
+ok("latestGpsAltitude?.let { return it }" in obd_mgr_kt, "readGpsAltitude 에 latestGpsAltitude 우선 반환 없음")
+ok("lm.removeUpdates(gpsListener)" in obd_mgr_kt, "stopGpsUpdates 에 removeUpdates(listener) 없음")
+ok("manager?.startGpsUpdates()" in main_kt, "MainActivity onResume 에서 startGpsUpdates() 호출 없음")
+ok("override fun onPause()" in main_kt and "manager?.stopGpsUpdates()" in main_kt,
+   "MainActivity onPause 에서 stopGpsUpdates() 호출 없음")
+_on_destroy_idx = main_kt.find("override fun onDestroy()")
+ok(_on_destroy_idx >= 0 and "manager?.stopGpsUpdates()" in main_kt[_on_destroy_idx:],
+   "MainActivity onDestroy 에서 stopGpsUpdates() 호출 없음")
 _dialog_settings = read(os.path.join(RES_DIR, "layout", "dialog_settings.xml"))
 ok(bright_label in _dialog_settings, f"dialog_settings.xml 밝기 기본 문구가 '{bright_label}' 가 아님")
 ok("60% 고정" not in _dialog_settings, "dialog_settings.xml 에 구 '60% 고정' 문구가 남아 있음")
@@ -338,8 +357,8 @@ ok("compileSdk = 34" in app_gradle, "compileSdk 34 아님")
 ok("minSdk = 23" in app_gradle, "minSdk 23 아님")
 ok("targetSdk = 34" in app_gradle, "targetSdk 34 아님")
 ok('jvmTarget = "17"' in app_gradle and "VERSION_17" in app_gradle, "Java/Kotlin 17 타깃 아님")
-ok("versionCode = 11" in app_gradle, "versionCode 11 아님")
-ok('versionName = "1.4.5"' in app_gradle, "versionName 1.4.5 아님")
+ok("versionCode = 12" in app_gradle, "versionCode 12 아님")
+ok('versionName = "1.4.6"' in app_gradle, "versionName 1.4.6 아님")
 ok('id("com.android.application") version "8.5.2"' in root_gradle, "AGP 8.5.2 아님")
 ok('id("org.jetbrains.kotlin.android") version "1.9.24"' in root_gradle, "Kotlin 1.9.24 아님")
 ok('include(":app")' in settings and 'rootProject.name = "grandeur-hev-obd"' in settings, "settings.gradle.kts 내용 오류")
