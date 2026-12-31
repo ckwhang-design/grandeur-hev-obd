@@ -40,6 +40,8 @@ class ObdManager(
 
     private companion object {
         val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+        // v1.4.7: GPS 고도가 이 시간(60초) 안에 들어왔으면 네트워크 고도보다 항상 우선한다
+        const val GPS_FRESH_MS = 60_000L
     }
 
     @Volatile
@@ -55,12 +57,34 @@ class ObdManager(
     private var cacheResetRequested: Boolean = false
 
     // v1.4.6: 화면이 켜져 있는 동안 실시간 GPS 위치를 받아 고도를 갱신한다.
+    // v1.4.7: GPS_PROVIDER 고도(항상 우선) + NETWORK_PROVIDER 고도(보조 — GPS가 최근 60초 내 없을 때만 사용)
     @Volatile
     private var latestGpsAltitude: Double? = null
 
+    @Volatile
+    private var latestGpsAltitudeAt: Long = 0L
+
+    @Volatile
+    private var latestNetworkAltitude: Double? = null
+
+    @Volatile
+    private var latestNetworkAltitudeAt: Long = 0L
+
     private val gpsListener = object : LocationListener {
         override fun onLocationChanged(loc: Location) {
-            if (loc.hasAltitude()) latestGpsAltitude = loc.altitude
+            if (loc.hasAltitude()) {
+                latestGpsAltitude = loc.altitude
+                latestGpsAltitudeAt = System.currentTimeMillis()
+            }
+        }
+    }
+
+    private val networkListener = object : LocationListener {
+        override fun onLocationChanged(loc: Location) {
+            if (loc.hasAltitude()) {
+                latestNetworkAltitude = loc.altitude
+                latestNetworkAltitudeAt = System.currentTimeMillis()
+            }
         }
     }
 
@@ -128,16 +152,27 @@ class ObdManager(
     // ------------------------------------------------------------------ 실시간 GPS 고도 (v1.4.6)
 
     /**
-     * 화면이 보이는 동안(Activity onResume)만 GPS_PROVIDER 실시간 위치를 5초·10 m 간격으로 받는다.
-     * 위치 권한이 있을 때만 등록하며, 화면이 내려가면 stopGpsUpdates()로 즉시 해제한다(배터리 소모 0).
+     * 화면이 보이는 동안(Activity onResume)만 GPS_PROVIDER + NETWORK_PROVIDER 실시간 위치를
+     * 5초·10 m 간격으로 받는다.
+     * v1.4.7: GPS_PROVIDER 는 항상 등록(고도 우선), NETWORK_PROVIDER 는 프로바이더가 활성일 때
+     *         병행 등록해 실내 등 GPS 음영 지역에서도 고도를 보강한다(GPS가 최근 60초 내 잡히면
+     *         readGpsAltitude() 가 항상 GPS 값을 우선 반환해 네트워크 값으로 덮어쓰지 않음).
+     * 위치 권한이 있을 때만 등록하며, 화면이 내려가면 stopGpsUpdates()로 즉시 일괄 해제한다(배터리 소모 0).
      */
     fun startGpsUpdates() {
         try {
-            if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+                context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
+            ) {
                 return
             }
             val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
-            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000L, 10f, gpsListener, Looper.getMainLooper())
+            if (isProviderEnabledSafe(lm, LocationManager.GPS_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000L, 10f, gpsListener, Looper.getMainLooper())
+            }
+            if (isProviderEnabledSafe(lm, LocationManager.NETWORK_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000L, 10f, networkListener, Looper.getMainLooper())
+            }
         } catch (e: SecurityException) {
             // 권한 없음 -> 무시
         } catch (e: Exception) {
@@ -145,12 +180,29 @@ class ObdManager(
         }
     }
 
+    /** 프로바이더 존재·활성 여부를 예외 없이 확인한다 (v1.4.7). */
+    private fun isProviderEnabledSafe(lm: LocationManager, provider: String): Boolean {
+        return try {
+            lm.allProviders.contains(provider) && lm.isProviderEnabled(provider)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** v1.4.7: GPS·네트워크 두 리스너를 한 번에 해제한다 (onPause/onDestroy). */
     fun stopGpsUpdates() {
         try {
             val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
-            lm.removeUpdates(gpsListener)
-        } catch (e: SecurityException) {
-            // 무시
+            try {
+                lm.removeUpdates(gpsListener)
+            } catch (e: Exception) {
+                // 무시
+            }
+            try {
+                lm.removeUpdates(networkListener)
+            } catch (e: Exception) {
+                // 무시
+            }
         } catch (e: Exception) {
             // 무시
         }
@@ -393,15 +445,34 @@ class ObdManager(
 
     private fun readGpsAltitude(): Double? {
         // v1.4.6: 실시간 listener 값 우선, 아직 없으면 기존처럼 마지막 알려진 위치로 폴백
-        latestGpsAltitude?.let { return it }
+        // v1.4.7: GPS 고도가 최근 60초 내 잡혔으면 항상 GPS 우선(네트워크 값으로 덮어쓰지 않음).
+        //         GPS가 60초 넘게 없으면 NETWORK_PROVIDER 고도(최근 60초 내)로 보강.
+        val nowMs = System.currentTimeMillis()
+        val gpsVal = latestGpsAltitude
+        if (gpsVal != null && nowMs - latestGpsAltitudeAt <= GPS_FRESH_MS) return gpsVal
+        val netVal = latestNetworkAltitude
+        if (netVal != null && nowMs - latestNetworkAltitudeAt <= GPS_FRESH_MS) return netVal
         try {
-            if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+                context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
+            ) {
                 return null
             }
             val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
-            val loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) ?: return null
-            if (!loc.hasAltitude()) return null
-            return loc.altitude
+            // 마지막 알려진 위치: GPS → 네트워크 순으로 고도가 있는 것을 사용
+            val gpsLoc = try {
+                lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            } catch (e: Exception) {
+                null
+            }
+            if (gpsLoc != null && gpsLoc.hasAltitude()) return gpsLoc.altitude
+            val netLoc = try {
+                lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            } catch (e: Exception) {
+                null
+            }
+            if (netLoc != null && netLoc.hasAltitude()) return netLoc.altitude
+            return null
         } catch (e: Exception) {
             return null
         }

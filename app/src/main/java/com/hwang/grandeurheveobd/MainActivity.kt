@@ -199,7 +199,8 @@ class MainActivity : Activity() {
         graphVoltage.setupTitle("배터리 전압 ", " V")
         graphVoltage.setValueText("--")
         gaugeCurrent.setup("배터리팩 전류", "A", -140.0, 180.0, 1, 1)
-        gaugeVoltage.setup("배터리팩 전압", "V", 245.0, 285.0, 0, 1)
+        // v1.4.7: 실차 피크 295.8 V 가 게이지 안에 들어오도록 범위를 240 ~ 300 V 로 확대 (눈금 240·255·270·285·300)
+        gaugeVoltage.setup("배터리팩 전압", "V", 240.0, 300.0, 0, 1)
         // v1.2: 가용전력 박스(→ v1.4 배터리 잔량 박스)가 두 게이지 경계선 아래쪽을 덮으므로 피크 글씨를 바깥쪽으로 밀어 겹침을 없앤다
         gaugeCurrent.peakAlign = Paint.Align.LEFT
         gaugeVoltage.peakAlign = Paint.Align.RIGHT

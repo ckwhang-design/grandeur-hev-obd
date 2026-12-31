@@ -325,19 +325,40 @@ ok('putFloat("brightness"' not in main_kt, "MainActivity 에 구 밝기 prefs �
 bright_label = "화면 밝기: 폰 자동/시스템 설정 따름"
 ok(bright_label in main_kt, f"MainActivity 밝기 라벨 '{bright_label}' 없음")
 ok("if (!fromUser) return" in main_kt, "밝기 슬라이더가 사용자 조작(fromUser)일 때만 적용되지 않음")
-# v1.4.6: 화면이 켜져 있는 동안만 실시간 GPS 고도 갱신 (requestLocationUpdates 5초·10m), 내려가면 즉시 해제
+# v1.4.6/v1.4.7: 화면이 켜져 있는 동안만 실시간 GPS 고도 갱신 (requestLocationUpdates 5초·10m), 내려가면 즉시 해제
+# v1.4.7: GPS_PROVIDER + NETWORK_PROVIDER 병행 등록, GPS 고도가 60초 내 있으면 항상 우선, onPause/onDestroy 일괄 removeUpdates
 obd_mgr_kt = read(os.path.join(JAVA_DIR, "ObdManager.kt"))
 ok("import android.location.LocationListener" in obd_mgr_kt and "import android.os.Looper" in obd_mgr_kt,
    "ObdManager 에 LocationListener/Looper import 없음")
 ok("private var latestGpsAltitude: Double? = null" in obd_mgr_kt, "ObdManager 에 latestGpsAltitude 없음")
+ok("private var latestGpsAltitudeAt: Long = 0L" in obd_mgr_kt, "ObdManager 에 latestGpsAltitudeAt 타임스탬프 없음")
+ok("private var latestNetworkAltitude: Double? = null" in obd_mgr_kt and
+   "private var latestNetworkAltitudeAt: Long = 0L" in obd_mgr_kt,
+   "ObdManager 에 latestNetworkAltitude(+At) 없음")
 ok("fun startGpsUpdates()" in obd_mgr_kt, "ObdManager 에 startGpsUpdates() 없음")
 ok("fun stopGpsUpdates()" in obd_mgr_kt, "ObdManager 에 stopGpsUpdates() 없음")
 ok("requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000L, 10f, gpsListener, Looper.getMainLooper())" in obd_mgr_kt,
-   "ObdManager 에 requestLocationUpdates(GPS_PROVIDER, 5000L, 10f, ..., Looper.getMainLooper()) 없음")
+   "ObdManager 에 requestLocationUpdates(GPS_PROVIDER, 5000L, 10f, gpsListener, Looper.getMainLooper()) 없음")
+ok("requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000L, 10f, networkListener, Looper.getMainLooper())" in obd_mgr_kt,
+   "ObdManager 에 requestLocationUpdates(NETWORK_PROVIDER, 5000L, 10f, networkListener, Looper.getMainLooper()) 없음")
+ok("const val GPS_FRESH_MS = 60_000L" in obd_mgr_kt, "ObdManager 에 GPS_FRESH_MS = 60_000L 없음")
+ok("nowMs - latestGpsAltitudeAt <= GPS_FRESH_MS" in obd_mgr_kt,
+   "readGpsAltitude 에 GPS 60초 최신 우선(nowMs - latestGpsAltitudeAt <= GPS_FRESH_MS) 없음")
+ok("nowMs - latestNetworkAltitudeAt <= GPS_FRESH_MS" in obd_mgr_kt,
+   "readGpsAltitude 에 네트워크 60초 보강(nowMs - latestNetworkAltitudeAt <= GPS_FRESH_MS) 없음")
+ok(obd_mgr_kt.find("if (gpsVal != null && nowMs - latestGpsAltitudeAt <= GPS_FRESH_MS) return gpsVal") is not None and
+   obd_mgr_kt.find("if (gpsVal != null && nowMs - latestGpsAltitudeAt <= GPS_FRESH_MS) return gpsVal") <
+   obd_mgr_kt.find("if (netVal != null && nowMs - latestNetworkAltitudeAt <= GPS_FRESH_MS) return netVal"),
+   "readGpsAltitude 에서 GPS 우선 반환이 네트워크 반환보다 먼저가 아님")
+ok("private val networkListener = object : LocationListener" in obd_mgr_kt, "ObdManager 에 networkListener 없음")
 ok("override fun onLocationChanged(loc: Location)" in obd_mgr_kt and "loc.hasAltitude()" in obd_mgr_kt,
    "ObdManager 에 onLocationChanged(loc) hasAltitude 고도 저장 없음")
-ok("latestGpsAltitude?.let { return it }" in obd_mgr_kt, "readGpsAltitude 에 latestGpsAltitude 우선 반환 없음")
-ok("lm.removeUpdates(gpsListener)" in obd_mgr_kt, "stopGpsUpdates 에 removeUpdates(listener) 없음")
+ok("private fun isProviderEnabledSafe(lm: LocationManager, provider: String): Boolean" in obd_mgr_kt and
+   "lm.isProviderEnabled(provider)" in obd_mgr_kt and "if (isProviderEnabledSafe(lm, LocationManager.GPS_PROVIDER))" in obd_mgr_kt and
+   "if (isProviderEnabledSafe(lm, LocationManager.NETWORK_PROVIDER))" in obd_mgr_kt,
+   "ObdManager 에 프로바이더 활성 안전 체크(isProviderEnabledSafe) 없음")
+ok("lm.removeUpdates(gpsListener)" in obd_mgr_kt, "stopGpsUpdates 에 removeUpdates(gpsListener) 없음")
+ok("lm.removeUpdates(networkListener)" in obd_mgr_kt, "stopGpsUpdates 에 removeUpdates(networkListener) 없음")
 ok("manager?.startGpsUpdates()" in main_kt, "MainActivity onResume 에서 startGpsUpdates() 호출 없음")
 ok("override fun onPause()" in main_kt and "manager?.stopGpsUpdates()" in main_kt,
    "MainActivity onPause 에서 stopGpsUpdates() 호출 없음")
@@ -347,6 +368,20 @@ ok(_on_destroy_idx >= 0 and "manager?.stopGpsUpdates()" in main_kt[_on_destroy_i
 _dialog_settings = read(os.path.join(RES_DIR, "layout", "dialog_settings.xml"))
 ok(bright_label in _dialog_settings, f"dialog_settings.xml 밝기 기본 문구가 '{bright_label}' 가 아님")
 ok("60% 고정" not in _dialog_settings, "dialog_settings.xml 에 구 '60% 고정' 문구가 남아 있음")
+# v1.4.7: 배터리팩 전압 게이지 범위 240 ~ 300 V (눈금 240·255·270·285·300, 295.8 V 피크가 게이지 안에 들어옴)
+ok('gaugeVoltage.setup("배터리팩 전압", "V", 240.0, 300.0, 0, 1)' in main_kt,
+   "MainActivity 에 gaugeVoltage.setup(\"배터리팩 전압\", \"V\", 240.0, 300.0, 0, 1) 없음")
+ok("245.0, 285.0" not in main_kt, "MainActivity 에 구 전압 게이지 범위(245~285)가 남아 있음")
+_volt_setup = re.search(r'gaugeVoltage\.setup\("배터리팩 전압", "V", ([0-9.]+), ([0-9.]+), ([0-9]+), ([0-9]+)\)', main_kt)
+if _volt_setup:
+    _vmin, _vmax = float(_volt_setup.group(1)), float(_volt_setup.group(2))
+    ok(_vmin == 240.0 and _vmax == 300.0, f"전압 게이지 범위가 240..300 이 아님: {_vmin}..{_vmax}")
+    ok(_vmin <= 295.8 <= _vmax, "전압 게이지 범위 밖에 실차 피크 295.8 V 가 있음")
+    _step = (_vmax - _vmin) / 4.0
+    _ticks = [int(round(_vmin + _step * k)) for k in range(5)]
+    ok(_ticks == [240, 255, 270, 285, 300], f"전압 게이지 주 눈금이 240·255·270·285·300 이 아님: {_ticks}")
+else:
+    ok(False, "MainActivity 에서 gaugeVoltage.setup(...) 호출을 찾지 못함")
 
 # ------------------------------------------------------------------ 앱 빌드 설정 / 버전 호환
 app_gradle = read(os.path.join(ROOT, "app", "build.gradle.kts"))
@@ -357,8 +392,8 @@ ok("compileSdk = 34" in app_gradle, "compileSdk 34 아님")
 ok("minSdk = 23" in app_gradle, "minSdk 23 아님")
 ok("targetSdk = 34" in app_gradle, "targetSdk 34 아님")
 ok('jvmTarget = "17"' in app_gradle and "VERSION_17" in app_gradle, "Java/Kotlin 17 타깃 아님")
-ok("versionCode = 12" in app_gradle, "versionCode 12 아님")
-ok('versionName = "1.4.6"' in app_gradle, "versionName 1.4.6 아님")
+ok("versionCode = 13" in app_gradle, "versionCode 13 아님")
+ok('versionName = "1.4.7"' in app_gradle, "versionName 1.4.7 아님")
 ok('id("com.android.application") version "8.5.2"' in root_gradle, "AGP 8.5.2 아님")
 ok('id("org.jetbrains.kotlin.android") version "1.9.24"' in root_gradle, "Kotlin 1.9.24 아님")
 ok('include(":app")' in settings and 'rootProject.name = "grandeur-hev-obd"' in settings, "settings.gradle.kts 내용 오류")
