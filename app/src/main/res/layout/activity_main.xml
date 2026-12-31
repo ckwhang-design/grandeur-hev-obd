@@ -18,7 +18,7 @@
         android:orientation="vertical"
         android:padding="1dp">
 
-        <!-- 상단 3칸 (1 : 1 : 1) + 그 위에 얹는 가용전력 박스(v1.2) -->
+        <!-- 상단 3칸 (1 : 1 : 1) + 그 위에 얹는 배터리 잔량(SOC) 박스(v1.4) -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -51,9 +51,10 @@
         </LinearLayout>
 
         <!--
-          가용전력 박스: 상단 중앙(배터리팩 전류) · 상단 우측(배터리팩 전압) 경계선 위, 상단 줄 하단에 붙는다.
+          배터리 잔량(SOC) 박스: 상단 중앙(배터리팩 전류) · 상단 우측(배터리팩 전압) 경계선 위, 상단 줄 하단에 붙는다.
           도면 실측 비율 — 가로: 전체 폭의 55.6% ~ 77.9% (박스 폭 22.3%, 경계선 66.7% 에 중심),
           세로: 상단 줄 높이의 아래 33.3%. 바깥 여백 View 는 투명해서 게이지가 그대로 보인다.
+          (v1.2 가용전력 박스와 같은 위치·크기 그대로, v1.4에서 내용만 SOC % 로 교체)
         -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -76,8 +77,8 @@
                     android:layout_height="match_parent"
                     android:layout_weight="0.556" />
 
-                <com.hwang.grandeurheveobd.PowerBoxView
-                    android:id="@+id/boxAvailPower"
+                <com.hwang.grandeurheveobd.SocBoxView
+                    android:id="@+id/boxSoc"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="0.223" />

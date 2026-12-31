@@ -71,11 +71,21 @@
       ]
     },
     {
+      "id": "socPct",
+      "label": "배터리 잔량",
+      "unit": "%",
+      "decimals": 1,
+      "note": "v1.4 실차 5개 스캔 diff 검증: 7E4 21 01 응답 p[4] (p = 61 01 뒤 데이터), u8, scale 0.5. 10:32 0x62(98)=49.0% → 11:23 0x62=49.0% → 11:24 0x60=48.0% → 11:26 0x5E(94)=47.0% → 12:14 0x48(72)=36.0%. 전류·전압과 같은 응답(respCache 공유)이라 추가 통신 0회. v1.2~v1.3 상단 박스의 가용전력(45/56 kW)은 거의 상수라 이 항목으로 교체.",
+      "sources": [
+        { "type": "obd", "header": "7E4", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 4, "decoder": "u8", "scale": 0.5 }
+      ]
+    },
+    {
       "id": "availChargeKw",
       "label": "가용 최대 충전 전력",
       "unit": "kW",
       "decimals": 0,
-      "note": "v1.2: 7E4 21 01 응답에서 추가 통신 0회로 읽음. p = 61 01 뒤 데이터. p[5:7] uint16 big-endian ÷100 = 가용 최대 충전 전력. 실차 RAW 0x1194(4500) → 45.00 kW.",
+      "note": "v1.2: 7E4 21 01 응답에서 추가 통신 0회로 읽음. p = 61 01 뒤 데이터. p[5:7] uint16 big-endian ÷100 = 가용 최대 충전 전력. 실차 RAW 0x1194(4500) → 45.00 kW. v1.4: 화면 박스는 SOC로 교체됨(실차에서 45 근처 고정 경향).",
       "sources": [
         { "type": "obd", "header": "7E4", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 5, "decoder": "u16be", "scale": 0.01 }
       ]
@@ -85,7 +95,7 @@
       "label": "가용 최대 방전 전력",
       "unit": "kW",
       "decimals": 0,
-      "note": "v1.2: 7E4 21 01 응답 p[7:9] uint16 big-endian ÷100 = 가용 최대 방전 전력. 실차 RAW 0x15E0(5600) → 56.00 kW.",
+      "note": "v1.2: 7E4 21 01 응답 p[7:9] uint16 big-endian ÷100 = 가용 최대 방전 전력. 실차 RAW 0x15E0(5600) → 56.00 kW. v1.4: 화면 박스는 SOC로 교체됨(실차에서 56 근처 고정 경향).",
       "sources": [
         { "type": "obd", "header": "7E4", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 7, "decoder": "u16be", "scale": 0.01 }
       ]
@@ -104,9 +114,9 @@
       "label": "모터온도",
       "unit": "°C",
       "decimals": 1,
-      "note": "v1.1 실차 보정: 7E3 21 01 응답 pm[4]=0x60(96)-40=56.0 °C (pm은 61 01 뒤 데이터). 22 E0 02 / 22 01 02는 이 차량에서 미지원(7F 22 12). 주행 실측 시 대조 후보: pm[6]=0x60(56 °C), pm[8]=0x67(63 °C).",
+      "note": "v1.4 실차 5개 스캔 diff 재보정: 7E3 21 01 응답 pm[8]-40 (pm은 61 01 뒤 데이터). 10:32 0x67(103)=63.0 °C → 11:23 0x66=62.0 → 11:24 0x66=62.0 → 11:26 0x65=61.0 → 12:14 0x64=60.0 °C (Torque Pro 실측 60.0 °C와 일치). v1.1~v1.3의 pm[4]는 5개 스캔 1시간 42분 동안 0x60(56.0 °C) 고정(상수), pm[6]도 0x60 고정이라 폐기. 22 E0 02 / 22 01 02는 이 차량에서 미지원(7F 22 12).",
       "sources": [
-        { "type": "obd", "header": "7E3", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 4, "decoder": "u8", "bias": -40 }
+        { "type": "obd", "header": "7E3", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 8, "decoder": "u8", "bias": -40 }
       ]
     },
     {

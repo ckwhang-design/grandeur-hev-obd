@@ -328,6 +328,38 @@ RAW_7E1_2201A0_1126 = "\r".join([
     "7E92674DE8E661111AA",
 ]) + "\r\r>"
 
+# v1.4: 5개 실차 스캔(10:32 / 11:23 / 11:24 / 11:26 / 12:14)의 7E4 21 01 응답 중 11:26 · 12:14 프레임
+RAW_7E4_2101_1126 = "\r".join([
+    "7EC103D6101FFFFFFFF",
+    "7EC215E119415E00300",
+    "7EC22270A2612111112",
+    "7EC23AA4062000FB421",
+    "7EC24B42700008A0006",
+    "7EC251F4900061E7700",
+    "7EC2601A20700019296",
+    "7EC27010622FA6D0103",
+    "7EC280007000003E800",
+]) + "\r\r>"
+
+RAW_7E4_2101_1214 = "\r".join([
+    "7EC103D6101FFFFFFFF",
+    "7EC2148119415AD0300",
+    "7EC221A0A0713131314",
+    "7EC23704037000FB238",
+    "7EC24B22700008A0006",
+    "7EC251F5400061E8900",
+    "7EC2601A20A00019299",
+    "7EC27010628176D0100",
+    "7EC280000000003E800",
+]) + "\r\r>"
+
+# v1.4: 12:14 스캔의 7E3 21 01 응답 — pm[8]=0x64(100)-40=60.0 °C (Torque Pro 실측 60.0 °C 와 일치)
+RAW_7E3_2101_1214 = "\r".join([
+    "7EB10146101FF010000",
+    "7EB2160006049645236",
+    "7EB2200000043046836",
+]) + "\r\r>"
+
 # v1.3 백업 기록용: 1126 스캔의 7E3 21 01 응답 — 기존 소스 pm[11:13] 은 0x00F4=244 (실제 389 RPM 과 불일치)
 RAW_7E3_2101_1126 = "\r".join([
     "7EB10146101FF010000",
@@ -431,6 +463,61 @@ def t_real_7E4_2101_bms_current_voltage():
 
 
 @test
+def t_v14_soc_pct_from_bms_p4():
+    # v1.4: 배터리 잔량(SOC %) = 7E4 | 21 01 응답 p[4] u8 × 0.5 (p = 61 01 뒤 데이터)
+    assert len(METRICS["socPct"]["sources"]) == 1
+    s = METRICS["socPct"]["sources"][0]
+    assert (s["header"], s["cmd"], s["service"], s["respPid"], s["offset"], s["decoder"]) == \
+        ("7E4", "21 01", "61", "01", 4, "u8"), s
+    assert float(s["scale"]) == 0.5 and float(s.get("bias", 0.0)) == 0.0
+    assert METRICS["socPct"]["unit"] == "%"
+    # 5개 실차 스캔 중 단위 테스트용 프레임: 10:32 0x62(98)=49.0%, 11:26 0x5E(94)=47.0%, 12:14 0x48(72)=36.0%
+    assert parse(RAW_7E4_2101, "7E4")[0][1][2 + 4] == 0x62
+    assert parse(RAW_7E4_2101_1126, "7E4")[0][1][2 + 4] == 0x5E
+    assert parse(RAW_7E4_2101_1214, "7E4")[0][1][2 + 4] == 0x48
+    approx(metric_value("socPct", RAW_7E4_2101, "7E4"), 49.0, 1e-9)
+    approx(metric_value("socPct", RAW_7E4_2101_1126, "7E4"), 47.0, 1e-9)
+    approx(metric_value("socPct", RAW_7E4_2101_1214, "7E4"), 36.0, 1e-9)
+    # 추가 통신 0회: 전류·전압·가용전력과 같은 (7E4, 21 01) 응답을 respCache 로 공유
+    shared = set()
+    for mid in ("packCurrent", "packVoltage", "socPct", "availChargeKw", "availDischargeKw"):
+        for src in METRICS[mid]["sources"]:
+            if src.get("cmd") == "21 01":
+                shared.add((src["header"], src["cmd"]))
+    assert shared == {("7E4", "21 01")}, shared
+    # 7E4 01 9A 에는 SOC 자리가 없다 → 이 응답만으로는 값이 나오면 안 된다
+    assert metric_value("socPct", RAW_7E4_019A, "7E4") is None
+    assert metric_value("socPct", "7EC 03 7F 21 11\r>", "7E4") is None
+    assert metric_value("socPct", "7EC 04 61 01 00 FF 11\r>", "7E4") is None
+    # 합성: p[4]=0x50(80) → 40.0%
+    data = bytearray(40)
+    data[4] = 0x50
+    payload = bytes.fromhex("61 01") + bytes(data)
+    raw = "\r".join(iso_tp_frames("7EC", payload)) + "\r>"
+    approx(metric_value("socPct", raw, "7E4"), 40.0, 1e-9)
+
+
+@test
+def t_v14_motor_temp_pm8_variable():
+    # v1.4: 모터온도는 7E3 21 01 응답 pm[8]-40 (5개 스캔에서 실제 변동)
+    mt = METRICS["motorTemp"]["sources"][0]
+    assert (mt["header"], mt["cmd"], mt["service"], mt["respPid"], mt["offset"], mt["decoder"], mt["bias"]) == \
+        ("7E3", "21 01", "61", "01", 8, "u8", -40), mt
+    assert len(METRICS["motorTemp"]["sources"]) == 1
+    # 10:32 pm[8]=0x67(103)=63.0 → 11:26 pm[8]=0x65(101)=61.0 → 12:14 pm[8]=0x64(100)=60.0 °C
+    approx(metric_value("motorTemp", RAW_7E3_2101, "7E3"), 63.0, 1e-9)
+    approx(metric_value("motorTemp", RAW_7E3_2101_1126, "7E3"), 61.0, 1e-9)
+    approx(metric_value("motorTemp", RAW_7E3_2101_1214, "7E3"), 60.0, 1e-9)
+    # pm[4]·pm[6]은 세 스캔 모두 0x60(56.0 °C) 고정 → 상수(센서 아님)
+    for raw in (RAW_7E3_2101, RAW_7E3_2101_1126, RAW_7E3_2101_1214):
+        p = parse(raw, "7E3")[0][1]
+        assert p[2 + 4] == 0x60 and p[2 + 6] == 0x60
+    # 같은 응답 공유(추가 통신 0회) — motorTemp 는 7E3 21 01 만 사용
+    assert (mt["header"], mt["cmd"]) == ("7E3", "21 01")
+    assert metric_value("motorTemp", "7EB 03 7F 22 12\r>", "7E3") is None
+
+
+@test
 def t_v12_avail_power_no_extra_communication():
     # v1.2: 가용전력 2항목은 전류·전압과 같은 7E4 | 21 01 응답에서 추가 통신 0회로 읽는다
     keys = set()
@@ -479,9 +566,11 @@ def t_real_7E3_2101_mcu_motor_temp_and_rpm():
     payload = msgs[0][1]
     assert len(payload) == 20
     assert payload[:6] == bytes.fromhex("61 01 FF 01 00 00")  # 앞 4바이트 pm[0..3]은 고정 필러
-    # pm[4]=0x60(96)-40=56.0 °C
-    assert payload[2 + 4] == 0x60
-    approx(metric_value("motorTemp", RAW_7E3_2101, "7E3"), 56.0, 1e-9)
+    # v1.4: pm[4]·pm[6]은 5개 스캔 내내 0x60(56.0 °C) 고정(상수) — 센서값이 아님
+    assert payload[2 + 4] == 0x60 and payload[2 + 6] == 0x60
+    # v1.4: 모터온도는 pm[8] — 10:32 스캔 pm[8]=0x67(103)-40=63.0 °C
+    assert payload[2 + 8] == 0x67
+    approx(metric_value("motorTemp", RAW_7E3_2101, "7E3"), 63.0, 1e-9)
     # v1.3: 모터회전수는 7E1 22 01 A0 로 옮겼으므로 7E3 응답으로는 값이 나오면 안 된다 (기존 pm[11:13] 소스 폐기)
     assert metric_value("motorRpm", RAW_7E3_2101, "7E3") is None
 
@@ -683,7 +772,7 @@ def t_bounds_check_never_crash():
 def t_config_sanity():
     assert CFG["fuelTankLiters"] == 65
     ids = [m["id"] for m in CFG["metrics"]]
-    expected = ["batteryVoltage", "packCurrent", "packVoltage", "availChargeKw", "availDischargeKw", "coolantTemp", "motorTemp", "atfTemp",
+    expected = ["batteryVoltage", "packCurrent", "packVoltage", "socPct", "availChargeKw", "availDischargeKw", "coolantTemp", "motorTemp", "atfTemp",
                 "fuelPercent", "gpsAltitude", "gearSelector", "gearNumber", "motorRpm", "engineRpm", "engineLoad"]
     assert ids == expected, ids
     assert len(CFG["diagnostics"]) >= 26
@@ -711,7 +800,9 @@ def t_config_sanity():
     pv2 = METRICS["packVoltage"]["sources"][1]
     assert (pv2["header"], pv2["cmd"], pv2["offset"], pv2["decoder"], pv2["scale"]) == ("7E4", "01 9A", 2, "u16be", 0.015625)
     mt = METRICS["motorTemp"]["sources"][0]
-    assert (mt["header"], mt["cmd"], mt["offset"], mt["decoder"], mt["bias"]) == ("7E3", "21 01", 4, "u8", -40)
+    assert (mt["header"], mt["cmd"], mt["offset"], mt["decoder"], mt["bias"]) == ("7E3", "21 01", 8, "u8", -40)
+    soc = METRICS["socPct"]["sources"][0]
+    assert (soc["header"], soc["cmd"], soc["offset"], soc["decoder"], soc["scale"]) == ("7E4", "21 01", 4, "u8", 0.5)
     at = METRICS["atfTemp"]["sources"][0]
     assert (at["header"], at["cmd"], at["offset"], at["decoder"], at["bias"]) == ("7E1", "22 01 A0", 13, "u8", -40)
     assert at.get("nullWhenZero") is True

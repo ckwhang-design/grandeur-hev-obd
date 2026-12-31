@@ -70,7 +70,7 @@ required_files = [
     "app/src/main/java/com/hwang/grandeurheveobd/ObdManager.kt",
     "app/src/main/java/com/hwang/grandeurheveobd/DemoSource.kt",
     "app/src/main/java/com/hwang/grandeurheveobd/GaugeView.kt",
-    "app/src/main/java/com/hwang/grandeurheveobd/PowerBoxView.kt",
+    "app/src/main/java/com/hwang/grandeurheveobd/SocBoxView.kt",
     "app/src/main/java/com/hwang/grandeurheveobd/LineGraphView.kt",
     "app/src/main/java/com/hwang/grandeurheveobd/TileView.kt",
     "app/src/main/java/com/hwang/grandeurheveobd/BigCardView.kt",
@@ -294,6 +294,13 @@ ok("cbPowerAuto" in main_kt, "MainActivity에 cbPowerAuto 설정 없음")
 ok("KEY_POWER_AUTO" in main_kt and '"power_auto"' in main_kt, "전원 자동 설정 키 없음")
 ok("cbPowerAuto" in read(os.path.join(RES_DIR, "layout", "dialog_settings.xml")), "dialog_settings.xml 에 cbPowerAuto 없음")
 ok("decodeGear" in read(os.path.join(JAVA_DIR, "Elm327Parser.kt")), "Elm327Parser 에 decodeGear 없음")
+# v1.4: 상단 박스는 SOC % (SocBoxView) — 가용전력 박스/위젯이 남아 있지 않아야 함
+soc_kt = read(os.path.join(JAVA_DIR, "SocBoxView.kt"))
+ok("배터리 잔량" in soc_kt and "setSoc" in soc_kt, "SocBoxView 에 배터리 잔량/setSoc 없음")
+ok('boxSoc' in main_kt and 'setSoc(v["socPct"])' in main_kt, "MainActivity 가 boxSoc(setSoc) 로 SOC 를 표시하지 않음")
+ok("PowerBoxView" not in main_kt and "boxAvailPower" not in main_kt, "MainActivity 에 구 가용전력 박스 참조가 남아 있음")
+ok("PowerBoxView" not in read(os.path.join(RES_DIR, "layout", "activity_main.xml")), "activity_main.xml 에 구 PowerBoxView 가 남아 있음")
+ok("setPowers" not in main_kt, "MainActivity 에 구 setPowers 호출이 남아 있음")
 ok("decodeGear" in read(os.path.join(JAVA_DIR, "ObdManager.kt")), "ObdManager 에 decodeGear 사용 없음")
 ok("ACCESS_FINE_LOCATION" in main_kt, "위치 권한 요청 코드 없음")
 
@@ -306,8 +313,8 @@ ok("compileSdk = 34" in app_gradle, "compileSdk 34 아님")
 ok("minSdk = 23" in app_gradle, "minSdk 23 아님")
 ok("targetSdk = 34" in app_gradle, "targetSdk 34 아님")
 ok('jvmTarget = "17"' in app_gradle and "VERSION_17" in app_gradle, "Java/Kotlin 17 타깃 아님")
-ok("versionCode = 5" in app_gradle, "versionCode 5 아님")
-ok('versionName = "1.3.1"' in app_gradle, "versionName 1.3.1 아님")
+ok("versionCode = 6" in app_gradle, "versionCode 6 아님")
+ok('versionName = "1.4"' in app_gradle, "versionName 1.4 아님")
 ok('id("com.android.application") version "8.5.2"' in root_gradle, "AGP 8.5.2 아님")
 ok('id("org.jetbrains.kotlin.android") version "1.9.24"' in root_gradle, "Kotlin 1.9.24 아님")
 ok('include(":app")' in settings and 'rootProject.name = "grandeur-hev-obd"' in settings, "settings.gradle.kts 내용 오류")

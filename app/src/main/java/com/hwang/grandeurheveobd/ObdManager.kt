@@ -373,6 +373,7 @@ class ObdManager(
         // 한 폴링 주기에서 같은 (헤더|명령) 응답은 1회만 조회해 여러 항목이 나눠 쓴다.
         // v1.2: packCurrent · packVoltage · availChargeKw · availDischargeKw 는 모두 `7E4 | 21 01` 한 응답에서 나온다
         //       → 가용전력 박스 추가로 늘어나는 통신은 0회.
+        // v1.4: socPct(배터리 잔량)도 같은 `7E4 | 21 01` 응답의 p[4] → 추가 통신 0회.
         // v1.3: atfTemp · gearSelector · gearNumber · motorRpm 은 모두 `7E1 | 22 01 A0` 한 응답에서 나온다 → 추가 통신 0회.
         val respCache = HashMap<String, List<Elm327Parser.IsoMessage>>()
         var gearProbeA: Int? = null  // pt[20]

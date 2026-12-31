@@ -22,6 +22,8 @@ object DemoSource {
         // v1.2: 가용전력(가용 최대 충전/방전 kW) — 실차 BMS 7E4 21 01 기준값 45 / 56 kW 근처에서 가볍게 변동
         v["availChargeKw"] = 45.0 + 2.5 * sin(s * 0.21)
         v["availDischargeKw"] = 56.0 + 3.0 * sin(s * 0.17 + 1.1)
+        // v1.4: 배터리 잔량(SOC %) — 실차 7E4 21 01 p[4]×0.5, 데모에서는 45~65% 사이를 자연스럽게 오르내림
+        v["socPct"] = 55.0 + 10.0 * sin(s * 0.09)
         v["coolantTemp"] = 57.0 + 3.0 * sin(s * 0.10)
         v["motorTemp"] = 60.0 + 4.0 * sin(s * 0.13)
         v["atfTemp"] = 49.0 + 3.0 * sin(s * 0.09)
