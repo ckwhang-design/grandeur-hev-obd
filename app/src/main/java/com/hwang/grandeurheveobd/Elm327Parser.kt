@@ -124,6 +124,27 @@ object Elm327Parser {
         }
     }
 
+    /**
+     * v1.3 기어 디코더 (실차 학습용).
+     * `7E1 | 22 01 A0` 응답의 pt(= payload에서 "62 01 A0" 3바이트를 뺀 데이터) 기준:
+     *  - pt[20] == 0x00 && pt[21] == 0x00 -> "P" (P단 확정)
+     *  - 그 외 -> "%X/%X" (예: 7/E, 5/1) — P/R/N/D를 한 번 훑어 정확한 매핑을 확정하기 위한 16진 코드
+     * 기존 pt[17]은 6개 스캔 전부 0x00이라 변하지 않아 P에 고정돼 있었다.
+     */
+    fun decodeGear(pt20: Int, pt21: Int): String {
+        val a = pt20 and 0xFF
+        val b = pt21 and 0xFF
+        return if (a == 0 && b == 0) "P" else String.format(Locale.US, "%X/%X", a, b)
+    }
+
+    /** `7E1 | 22 01 A0` 응답 payload("62 01 A0" + pt)에서 기어 표시 문자열을 직접 추출한다. 형식이 다르면 null. */
+    fun decodeGearPayload(payload: ByteArray): String? {
+        if (payload.size <= 3 + 21) return null
+        if ((payload[0].toInt() and 0xFF) != 0x62) return null
+        if ((payload[1].toInt() and 0xFF) != 0x01 || (payload[2].toInt() and 0xFF) != 0xA0) return null
+        return decodeGear(payload[3 + 20].toInt(), payload[3 + 21].toInt())
+    }
+
     fun isHex(s: String): Boolean {
         if (s.isEmpty()) return false
         for (ch in s) {

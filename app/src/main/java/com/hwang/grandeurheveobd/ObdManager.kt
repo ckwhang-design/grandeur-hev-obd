@@ -373,9 +373,10 @@ class ObdManager(
         // 한 폴링 주기에서 같은 (헤더|명령) 응답은 1회만 조회해 여러 항목이 나눠 쓴다.
         // v1.2: packCurrent · packVoltage · availChargeKw · availDischargeKw 는 모두 `7E4 | 21 01` 한 응답에서 나온다
         //       → 가용전력 박스 추가로 늘어나는 통신은 0회.
+        // v1.3: atfTemp · gearSelector · gearNumber · motorRpm 은 모두 `7E1 | 22 01 A0` 한 응답에서 나온다 → 추가 통신 0회.
         val respCache = HashMap<String, List<Elm327Parser.IsoMessage>>()
-        var gearSelectorText: String? = null
-        var gearNumberValue: Int? = null
+        var gearProbeA: Int? = null  // pt[20]
+        var gearProbeB: Int? = null  // pt[21]
 
         for (metric in cfg.metrics) {
             if (metric.sources.isEmpty()) continue
@@ -409,10 +410,11 @@ class ObdManager(
                 if (result != null) {
                     values[metric.id] = result
                     if (activeSource[metric.id] != idx) activeSource[metric.id] = idx
+                    // v1.3: 기어는 미확정 상태에서도 읽히도록 pt[20]·pt[21] 두 값을 그대로 받아 뒤에서 조합한다.
                     if (metric.id == "gearSelector") {
-                        gearSelectorText = src.map[result.toInt()]
+                        gearProbeA = result.toInt()
                     } else if (metric.id == "gearNumber") {
-                        gearNumberValue = result.toInt()
+                        gearProbeB = result.toInt()
                     }
                     found = true
                     break
@@ -425,7 +427,10 @@ class ObdManager(
             }
         }
 
-        val gearText = combineGear(gearSelectorText, gearNumberValue)
+        val ga = gearProbeA
+        val gb = gearProbeB
+        // P/R/N/D 확정 전에는 짧은 16진 코드(7/E, 5/1)로 보여 준다 (실차 학습용).
+        val gearText = if (ga != null && gb != null) Elm327Parser.decodeGear(ga, gb) else null
         listener.onTelemetry(Snapshot(values, gearText))
     }
 
@@ -440,20 +445,6 @@ class ObdManager(
             if (fallback == null) fallback = v
         }
         return fallback
-    }
-
-    private fun combineGear(selector: String?, number: Int?): String? {
-        val sel = selector?.trim()?.uppercase(Locale.US)
-        val num = number?.takeIf { it in 1..8 }
-        return when {
-            sel == "P" -> "P"
-            sel == "R" -> "R"
-            sel == "N" -> "N"
-            sel == "D" -> if (num != null) "D$num" else "D"
-            sel == "M" -> if (num != null) "M$num" else "M"
-            num != null -> num.toString()
-            else -> null
-        }
     }
 
     // ------------------------------------------------------------------ RAW 진단 스캔

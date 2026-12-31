@@ -142,11 +142,9 @@
       "label": "기어",
       "unit": "",
       "decimals": 0,
+      "note": "v1.3 실차 학습용: 7E1 22 01 A0 응답 pt[20] (pt = 62 01 A0 뒤 데이터). 기존 pt[17]은 6개 스캔(1032_P/1123/1124/1125_40/1125_57/1126) 전부 0x00이라 변하지 않아 P에 고정 표시됐다. 표시 문자열은 Elm327Parser.decodeGear(pt[20], pt[21])가 만든다: 둘 다 0x00이면 P, 아니면 pt[20]/pt[21] 16진 코드(예 7/E, 5/1). 6개 스캔 값: 1032_P=00/00(P), 1123=07/0E(7/E), 1124=05/01(5/1), 1125_40=05/01(5/1), 1125_57=05/01(5/1), 1126=07/0E(7/E).",
       "sources": [
-        {
-          "type": "obd", "header": "7E1", "cmd": "22 01 A0", "service": "62", "respPid": "01A0", "offset": 17, "decoder": "u8",
-          "map": { "0": "P", "5": "D", "6": "N", "7": "R", "8": "D", "9": "N", "10": "R", "11": "P", "12": "M" }
-        }
+        { "type": "obd", "header": "7E1", "cmd": "22 01 A0", "service": "62", "respPid": "01A0", "offset": 20, "decoder": "u8" }
       ]
     },
     {
@@ -154,11 +152,9 @@
       "label": "기어단수",
       "unit": "",
       "decimals": 0,
+      "note": "v1.3 실차 학습용: 7E1 22 01 A0 응답 pt[21] (u8). gearSelector(pt[20])와 함께 Elm327Parser.decodeGear로 표시한다. 기존 4개 소스(pt[18], 21 A0 data[19], 22 01 A4 pt[20]&0x0F, 21 A1 data[2])는 6개 스캔 전부 0x00이라 폐기.",
       "sources": [
-        { "type": "obd", "header": "7E1", "cmd": "22 01 A0", "service": "62", "respPid": "01A0", "offset": 18, "decoder": "u8" },
-        { "type": "obd", "header": "7E1", "cmd": "21 A0", "service": "61", "respPid": "A0", "offset": 19, "decoder": "u8" },
-        { "type": "obd", "header": "7E1", "cmd": "22 01 A4", "service": "62", "respPid": "01A4", "offset": 20, "decoder": "u8", "mask": 15 },
-        { "type": "obd", "header": "7E1", "cmd": "21 A1", "service": "61", "respPid": "A1", "offset": 2, "decoder": "u8" }
+        { "type": "obd", "header": "7E1", "cmd": "22 01 A0", "service": "62", "respPid": "01A0", "offset": 21, "decoder": "u8" }
       ]
     },
     {
@@ -166,9 +162,9 @@
       "label": "모터회전수",
       "unit": "RPM",
       "decimals": 0,
-      "note": "v1.1 실차 보정: 7E3 21 01 응답 pm[11:13]=0x0000 signed = 0 RPM (P 정차). pm[0..3]=FF 01 00 00은 현대 ECU 공통 고정 필러라 pm[2:4]는 RPM이 아님. v1.0은 7E4 21 01(BMS) p[51:53]=0x0107(263, 화면 표시 순간 267)을 모터 RPM으로 오독.",
+      "note": "v1.3 실차 보정: 7E1 22 01 A0 응답 pt[28:30] uint16 big-endian (scale 1.0). 6개 RAW diff에서 1032_P/1123/1124/1125_40/1125_57은 0, 1126에서 0x0185=389 RPM으로 변화(pt[9:11]도 0x0186=390으로 동반 변화). 미션오일온도·기어와 같은 7E1 22 01 A0 응답(respCache 재사용)이라 추가 통신 0회. 백업 기록: v1.1/v1.2는 7E3 21 01 응답 pm[11:13] s16be를 사용했으나 6개 스캔에서 0/0/244/244/244/244로 실제 회전수(1126=389)를 따라가지 못해 폐기.",
       "sources": [
-        { "type": "obd", "header": "7E3", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 11, "decoder": "s16be" }
+        { "type": "obd", "header": "7E1", "cmd": "22 01 A0", "service": "62", "respPid": "01A0", "offset": 28, "decoder": "u16be", "scale": 1.0 }
       ]
     },
     {

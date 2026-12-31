@@ -3,9 +3,12 @@ package com.hwang.grandeurheveobd
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Paint
@@ -33,9 +36,19 @@ import java.util.Locale
 
 class MainActivity : Activity() {
 
-    private companion object {
+    companion object {
         const val REQ_PERMISSIONS = 1001
         const val PREFS = "grandeur_obd"
+        const val KEY_POWER_AUTO = "power_auto"
+
+        @Volatile
+        private var instance: MainActivity? = null
+
+        /** PowerReceiver(정적)에서 실행 중인 화면을 종료할 때 호출 (v1.3). */
+        fun requestStopFromPower() {
+            val activity = instance ?: return
+            activity.runOnUiThread { activity.finishFromPower() }
+        }
     }
 
     private lateinit var prefs: SharedPreferences
@@ -72,6 +85,15 @@ class MainActivity : Activity() {
     private var devices: List<ObdManager.DeviceInfo> = emptyList()
     private var settingsDialog: AlertDialog? = null
     private var dlgStatus: TextView? = null
+
+    /** v1.3: 앱 실행 중 USB 전원 분리를 받아 종료 (Android 8+ 정적 리시버 제한 보완). */
+    private val powerDisconnectReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_POWER_DISCONNECTED) return
+            if (!prefs.getBoolean(KEY_POWER_AUTO, true)) return
+            finishFromPower()
+        }
+    }
 
     private val managerListener = object : ObdManager.Listener {
         override fun onStatus(status: String, connected: Boolean) {
@@ -113,7 +135,37 @@ class MainActivity : Activity() {
 
         btnSettings.setOnClickListener { showSettingsDialog() }
 
+        instance = this
+        registerPowerReceiver()
+
         ensurePermissionsAndStart()
+    }
+
+    // ------------------------------------------------------------------ 전원(USB) 자동 실행/종료 (v1.3)
+
+    private fun registerPowerReceiver() {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(powerDisconnectReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                registerReceiver(powerDisconnectReceiver, filter)
+            }
+        } catch (e: Exception) {
+            // 동적 리시버 등록 실패해도 앱 동작은 계속
+        }
+    }
+
+    private fun finishFromPower() {
+        if (isFinishing || isDestroyed) return
+        try {
+            finishAndRemoveTask()
+        } catch (e: Exception) {
+            finish()
+        }
     }
 
     private fun bindViews() {
@@ -293,6 +345,7 @@ class MainActivity : Activity() {
         val spinner = view.findViewById<Spinner>(R.id.spinnerDevices)
         val tvStatus = view.findViewById<TextView>(R.id.tvConnStatus)
         val cbDemo = view.findViewById<CheckBox>(R.id.cbDemo)
+        val cbPowerAuto = view.findViewById<CheckBox>(R.id.cbPowerAuto)
         val etTank = view.findViewById<EditText>(R.id.etTank)
         val sbScale = view.findViewById<SeekBar>(R.id.sbTextScale)
         val sbBright = view.findViewById<SeekBar>(R.id.sbBrightness)
@@ -310,6 +363,12 @@ class MainActivity : Activity() {
         cbDemo.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("demo_mode", checked).apply()
             manager?.updateDemoMode(checked)
+        }
+
+        // v1.3: USB 전원 연결 시 자동 실행 / 분리 시 자동 종료 (기본 ON)
+        cbPowerAuto.isChecked = prefs.getBoolean(KEY_POWER_AUTO, true)
+        cbPowerAuto.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean(KEY_POWER_AUTO, checked).apply()
         }
 
         val scalePercent = (textScaleValue * 100f).toInt().coerceIn(50, 150)
@@ -552,6 +611,12 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             // 무시
         }
+        try {
+            unregisterReceiver(powerDisconnectReceiver)
+        } catch (e: Exception) {
+            // 무시
+        }
+        if (instance === this) instance = null
         uiHandler.removeCallbacksAndMessages(null)
         manager?.stop()
         super.onDestroy()

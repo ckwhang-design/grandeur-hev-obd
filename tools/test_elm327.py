@@ -277,6 +277,81 @@ RAW_7E1_2201A0 = "\r".join([
     "7E92674DE8ACC0000AA",
 ]) + "\r\r>"
 
+# v1.3: 2026-12-31 11:23~11:26 추가 실차 스캔 5회의 7E1 | 22 01 A0 응답 (P/R/N/D 학습용)
+RAW_7E1_2201A0_1123 = "\r".join([
+    "7E9102F6201A0FF3FDF",
+    "7E921800000000D0000",
+    "7E9220000004F0D3900",
+    "7E923000000070E00FF",
+    "7E924F0C0F300000000",
+    "7E9250000008ACD91E6",
+    "7E92674DE8E661111AA",
+]) + "\r\r>"
+
+RAW_7E1_2201A0_1124 = "\r".join([
+    "7E9102F6201A0FF3FDF",
+    "7E921800000000D0000",
+    "7E92200000050121F00",
+    "7E923000000050101FF",
+    "7E924F1C0F300000000",
+    "7E9250000008ACD91E6",
+    "7E92674DE8E661111AA",
+]) + "\r\r>"
+
+RAW_7E1_2201A0_1125_40 = "\r".join([
+    "7E9102F6201A0FF3FDF",
+    "7E921800000000D0000",
+    "7E92200000050121F00",
+    "7E923000000050101FF",
+    "7E924F1C0F300000000",
+    "7E9250000008ACD91E6",
+    "7E92674DE8E661111AA",
+]) + "\r\r>"
+
+RAW_7E1_2201A0_1125_57 = "\r".join([
+    "7E9102F6201A0FF3FDF",
+    "7E921800000000D0000",
+    "7E9220000004F121F00",
+    "7E923000000050101FF",
+    "7E924F1C0F300000000",
+    "7E9250000008ACD91E6",
+    "7E92674DE8E661111AA",
+]) + "\r\r>"
+
+RAW_7E1_2201A0_1126 = "\r".join([
+    "7E9102F6201A0FF3FDF",
+    "7E921800000010D0001",
+    "7E922860073500D3900",
+    "7E923000000070E00FF",
+    "7E924F0C0F300018501",
+    "7E9258500008ACD91E6",
+    "7E92674DE8E661111AA",
+]) + "\r\r>"
+
+# v1.3 백업 기록용: 1126 스캔의 7E3 21 01 응답 — 기존 소스 pm[11:13] 은 0x00F4=244 (실제 389 RPM 과 불일치)
+RAW_7E3_2101_1126 = "\r".join([
+    "7EB10146101FF010000",
+    "7EB216000606D650736",
+    "7EB2200F4063F044B36",
+]) + "\r\r>"
+
+
+def decode_gear(pt20, pt21):
+    """Elm327Parser.decodeGear 의 파이썬 포팅 (v1.3)."""
+    a = int(pt20) & 0xFF
+    b = int(pt21) & 0xFF
+    if a == 0 and b == 0:
+        return "P"
+    return f"{a:X}/{b:X}"
+
+
+def gear_text(raw, request_header="7E1"):
+    a = metric_value("gearSelector", raw, request_header)
+    b = metric_value("gearNumber", raw, request_header)
+    if a is None or b is None:
+        return None
+    return decode_gear(a, b)
+
 
 TESTS = []
 
@@ -388,11 +463,11 @@ def t_real_7E3_2101_mcu_motor_temp_and_rpm():
     payload = msgs[0][1]
     assert len(payload) == 20
     assert payload[:6] == bytes.fromhex("61 01 FF 01 00 00")  # 앞 4바이트 pm[0..3]은 고정 필러
-    # pm[4]=0x60(96)-40=56.0 °C, pm[11:13]=0x0000 signed = 0 RPM (P 정차)
+    # pm[4]=0x60(96)-40=56.0 °C
     assert payload[2 + 4] == 0x60
-    assert payload[2 + 11:2 + 13] == bytes.fromhex("00 00")
     approx(metric_value("motorTemp", RAW_7E3_2101, "7E3"), 56.0, 1e-9)
-    approx(metric_value("motorRpm", RAW_7E3_2101, "7E3"), 0.0, 1e-9)
+    # v1.3: 모터회전수는 7E1 22 01 A0 로 옮겼으므로 7E3 응답으로는 값이 나오면 안 된다 (기존 pm[11:13] 소스 폐기)
+    assert metric_value("motorRpm", RAW_7E3_2101, "7E3") is None
 
 
 @test
@@ -402,14 +477,87 @@ def t_real_7E1_2201A0_tcu_atf_temp_and_gear():
     payload = msgs[0][1]
     assert len(payload) == 47
     assert payload[:3] == bytes.fromhex("62 01 A0")
-    # pt = 62 01 A0 뒤 데이터: pt[13]=0x4E(78)-40=38.0 °C, pt[17]=0x00 -> P
+    # pt = 62 01 A0 뒤 데이터: pt[13]=0x4E(78)-40=38.0 °C
     assert payload[3 + 13] == 0x4E
     assert payload[3 + 10] == 0x00  # v1.0이 읽던 자리(-40.0 °C 오표시)
     approx(metric_value("atfTemp", RAW_7E1_2201A0, "7E1"), 38.0, 1e-9)
-    sel = decode_payload(METRICS["gearSelector"]["sources"][0], payload)
-    assert sel == 0.0 and METRICS["gearSelector"]["sources"][0]["map"]["0"] == "P"
+    # v1.3: 기어는 pt[20]·pt[21] 기반 — 1032_P는 둘 다 0x00 -> P
+    assert payload[3 + 17] == 0x00  # 기존 pt[17]은 6개 스캔 전부 0x00 (P 고정 원인)
+    assert payload[3 + 20] == 0x00 and payload[3 + 21] == 0x00
+    assert gear_text(RAW_7E1_2201A0) == "P"
     gn = decode_payload(METRICS["gearNumber"]["sources"][0], payload)
     approx(gn, 0.0)
+
+
+@test
+def t_v13_motor_rpm_from_tcu_1126():
+    # v1.3: 모터회전수 기본 소스 = 7E1 | 22 01 A0 pt[28:30] uint16 big-endian (scale 1.0)
+    assert len(METRICS["motorRpm"]["sources"]) == 1
+    mr = METRICS["motorRpm"]["sources"][0]
+    assert (mr["header"], mr["cmd"], mr["service"], mr["respPid"], mr["offset"], mr["decoder"]) == \
+        ("7E1", "22 01 A0", "62", "01A0", 28, "u16be"), mr
+    assert float(mr.get("scale", 1.0)) == 1.0
+    # 1126 실제 프레임: pt[28:30]=0x0185=389 RPM (pt[9:11]=0x0186=390 동반 변화)
+    msgs = parse(RAW_7E1_2201A0_1126, "7E1")
+    payload = msgs[0][1]
+    assert payload[:3] == bytes.fromhex("62 01 A0") and len(payload) == 47
+    assert payload[3 + 28:3 + 30] == bytes.fromhex("01 85")
+    assert payload[3 + 9:3 + 11] == bytes.fromhex("01 86")
+    approx(metric_value("motorRpm", RAW_7E1_2201A0_1126, "7E1"), 389.0, 1e-9)
+    # 1032_P / 1123 / 1124 / 1125_40 / 1125_57 은 0
+    for raw in (RAW_7E1_2201A0, RAW_7E1_2201A0_1123, RAW_7E1_2201A0_1124,
+                RAW_7E1_2201A0_1125_40, RAW_7E1_2201A0_1125_57):
+        approx(metric_value("motorRpm", raw, "7E1"), 0.0, 1e-9)
+    # 1126 7E3 pm[11:13]=0x00F4=244 는 실제 389와 달라서 폐기한 것 (백업 기록)
+    p3 = parse(RAW_7E3_2101_1126, "7E3")[0][1]
+    assert int.from_bytes(p3[2 + 11:2 + 13], "big", signed=True) == 244
+    assert metric_value("motorRpm", RAW_7E3_2101_1126, "7E3") is None
+    # P 정차 스캔(1032_P)의 7E3 pm[11:13] 은 0
+    p3p = parse(RAW_7E3_2101, "7E3")[0][1]
+    assert int.from_bytes(p3p[2 + 11:2 + 13], "big", signed=True) == 0
+    # 추가 통신 0회: atfTemp·기어와 같은 (7E1, 22 01 A0) 응답을 respCache 로 공유
+    shared = set()
+    for mid in ("atfTemp", "gearSelector", "gearNumber", "motorRpm"):
+        for src in METRICS[mid]["sources"]:
+            shared.add((src["header"], src["cmd"]))
+    assert shared == {("7E1", "22 01 A0")}, shared
+
+
+@test
+def t_v13_gear_probe_pt20_pt21():
+    # v1.3: 기어 디코더는 pt[20]&pt[21] — 둘 다 0이면 P, 그 외에는 짧은 16진 코드
+    gs = METRICS["gearSelector"]["sources"][0]
+    gn = METRICS["gearNumber"]["sources"][0]
+    assert (gs["header"], gs["cmd"], gs["service"], gs["respPid"], gs["offset"], gs["decoder"]) == \
+        ("7E1", "22 01 A0", "62", "01A0", 20, "u8"), gs
+    assert (gn["header"], gn["cmd"], gn["service"], gn["respPid"], gn["offset"], gn["decoder"]) == \
+        ("7E1", "22 01 A0", "62", "01A0", 21, "u8"), gn
+    assert len(METRICS["gearSelector"]["sources"]) == 1
+    assert len(METRICS["gearNumber"]["sources"]) == 1
+    assert "map" not in gs
+    # 6개 실차 스캔 그대로: P / 7/E / 5/1 / 5/1 / 5/1 / 7/E
+    cases = (
+        (RAW_7E1_2201A0, "P", 0x00, 0x00),
+        (RAW_7E1_2201A0_1123, "7/E", 0x07, 0x0E),
+        (RAW_7E1_2201A0_1124, "5/1", 0x05, 0x01),
+        (RAW_7E1_2201A0_1125_40, "5/1", 0x05, 0x01),
+        (RAW_7E1_2201A0_1125_57, "5/1", 0x05, 0x01),
+        (RAW_7E1_2201A0_1126, "7/E", 0x07, 0x0E),
+    )
+    for raw, expected, b20, b21 in cases:
+        payload = parse(raw, "7E1")[0][1]
+        # 기존 셀렉터 pt[17]은 6개 스캔 전부 0x00 이라 P 에 고정돼 있었다
+        assert payload[3 + 17] == 0x00
+        assert payload[3 + 20] == b20 and payload[3 + 21] == b21
+        assert metric_value("gearSelector", raw, "7E1") == float(b20)
+        assert metric_value("gearNumber", raw, "7E1") == float(b21)
+        assert gear_text(raw) == expected, (expected, gear_text(raw))
+    # 16진 코드는 대문자, 0x00/0x00 이 아니면 0/0 이 아닌 코드로 표시
+    assert decode_gear(0x07, 0x0E) == "7/E"
+    assert decode_gear(0x05, 0x01) == "5/1"
+    assert decode_gear(0x00, 0x00) == "P"
+    # 짧은/잘못된 응답은 None
+    assert gear_text("7E9 03 7F 22 12\r>") is None
 
 
 @test
@@ -519,8 +667,14 @@ def t_config_sanity():
     at = METRICS["atfTemp"]["sources"][0]
     assert (at["header"], at["cmd"], at["offset"], at["decoder"], at["bias"]) == ("7E1", "22 01 A0", 13, "u8", -40)
     assert at.get("nullWhenZero") is True
+    # v1.3 실차 보정값 고정 (회귀 방지)
     mr = METRICS["motorRpm"]["sources"][0]
-    assert (mr["header"], mr["cmd"], mr["offset"], mr["decoder"]) == ("7E3", "21 01", 11, "s16be")
+    assert (mr["header"], mr["cmd"], mr["offset"], mr["decoder"]) == ("7E1", "22 01 A0", 28, "u16be")
+    assert float(mr.get("scale", 1.0)) == 1.0
+    gs = METRICS["gearSelector"]["sources"][0]
+    gn = METRICS["gearNumber"]["sources"][0]
+    assert (gs["header"], gs["cmd"], gs["offset"], gs["decoder"]) == ("7E1", "22 01 A0", 20, "u8")
+    assert (gn["header"], gn["cmd"], gn["offset"], gn["decoder"]) == ("7E1", "22 01 A0", 21, "u8")
 
 
 def main():

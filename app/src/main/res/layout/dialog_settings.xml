@@ -74,6 +74,14 @@
             android:textColor="@color/white"
             android:textSize="16sp" />
 
+        <CheckBox
+            android:id="@+id/cbPowerAuto"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="전원(USB) 연결 시 자동 실행 / 분리 시 자동 종료"
+            android:textColor="@color/white"
+            android:textSize="16sp" />
+
         <Button
             android:id="@+id/btnResetPeaks"
             android:layout_width="match_parent"

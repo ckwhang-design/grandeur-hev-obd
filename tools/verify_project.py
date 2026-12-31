@@ -64,6 +64,7 @@ required_files = [
     "app/src/main/res/drawable/ic_settings.xml",
     "app/src/main/res/drawable/ic_launcher.xml",
     "app/src/main/java/com/hwang/grandeurheveobd/MainActivity.kt",
+    "app/src/main/java/com/hwang/grandeurheveobd/PowerReceiver.kt",
     "app/src/main/java/com/hwang/grandeurheveobd/Elm327Parser.kt",
     "app/src/main/java/com/hwang/grandeurheveobd/PidConfig.kt",
     "app/src/main/java/com/hwang/grandeurheveobd/ObdManager.kt",
@@ -143,7 +144,7 @@ kt_files = []
 for fn in sorted(os.listdir(JAVA_DIR)):
     if fn.endswith(".kt"):
         kt_files.append(os.path.join(JAVA_DIR, fn))
-ok(len(kt_files) == 10, f"Kotlin 파일 수가 예상(10)과 다름: {len(kt_files)}")
+ok(len(kt_files) == 11, f"Kotlin 파일 수가 예상(11)과 다름: {len(kt_files)}")
 
 declared_classes = set()
 for kf in kt_files:
@@ -265,12 +266,35 @@ if activities:
     ok("MAIN" in ET.tostring(act, encoding="unicode") and "LAUNCHER" in ET.tostring(act, encoding="unicode"),
        "런처 인텐트 필터 없음")
 
+# v1.3: 전원(USB) 자동 실행/종료 정적 리시버
+receivers = apps[0].findall("receiver") if apps else []
+ok(len(receivers) == 1, "receiver 요소가 1개가 아님 (PowerReceiver)")
+if receivers:
+    rcv = receivers[0]
+    ok(rcv.attrib.get(ANDROID_NS + "name") == ".PowerReceiver", "PowerReceiver 이름 불일치")
+    ok(rcv.attrib.get(ANDROID_NS + "enabled") == "true", "PowerReceiver enabled=true 아님")
+    ok(rcv.attrib.get(ANDROID_NS + "exported") == "true", "PowerReceiver exported=true 아님")
+    rtxt = ET.tostring(rcv, encoding="unicode")
+    ok("android.intent.action.ACTION_POWER_CONNECTED" in rtxt, "PowerReceiver ACTION_POWER_CONNECTED 필터 누락")
+    ok("android.intent.action.ACTION_POWER_DISCONNECTED" in rtxt, "PowerReceiver ACTION_POWER_DISCONNECTED 필터 누락")
+
 # KEEP_SCREEN_ON 및 LED/진동 등 불필요 권한 없음
 main_kt = read(os.path.join(JAVA_DIR, "MainActivity.kt"))
 ok("FLAG_KEEP_SCREEN_ON" in main_kt, "KEEP_SCREEN_ON 플래그 없음")
 ok("WindowInsets.Type.systemBars()" in main_kt, "몰입(전체화면) 모드 코드 없음")
 ok("requestPermissions" in main_kt and "BLUETOOTH_CONNECT" in main_kt, "런타임 권한 요청 코드 없음")
 ok("REQUESTING" not in main_kt, "이상한 플래그")
+power_kt = read(os.path.join(JAVA_DIR, "PowerReceiver.kt"))
+for piece in ("ACTION_POWER_CONNECTED", "ACTION_POWER_DISCONNECTED", "FLAG_ACTIVITY_NEW_TASK",
+              "FLAG_ACTIVITY_SINGLE_TOP", "FLAG_ACTIVITY_CLEAR_TOP", "requestStopFromPower"):
+    ok(piece in power_kt, f"PowerReceiver.kt 에 '{piece}' 없음")
+ok("ACTION_POWER_DISCONNECTED" in main_kt and "registerReceiver" in main_kt, "MainActivity 동적 전원 리시버 없음")
+ok("finishAndRemoveTask" in main_kt, "MainActivity에 finishAndRemoveTask 없음")
+ok("cbPowerAuto" in main_kt, "MainActivity에 cbPowerAuto 설정 없음")
+ok("KEY_POWER_AUTO" in main_kt and '"power_auto"' in main_kt, "전원 자동 설정 키 없음")
+ok("cbPowerAuto" in read(os.path.join(RES_DIR, "layout", "dialog_settings.xml")), "dialog_settings.xml 에 cbPowerAuto 없음")
+ok("decodeGear" in read(os.path.join(JAVA_DIR, "Elm327Parser.kt")), "Elm327Parser 에 decodeGear 없음")
+ok("decodeGear" in read(os.path.join(JAVA_DIR, "ObdManager.kt")), "ObdManager 에 decodeGear 사용 없음")
 ok("ACCESS_FINE_LOCATION" in main_kt, "위치 권한 요청 코드 없음")
 
 # ------------------------------------------------------------------ 앱 빌드 설정 / 버전 호환
@@ -282,6 +306,8 @@ ok("compileSdk = 34" in app_gradle, "compileSdk 34 아님")
 ok("minSdk = 23" in app_gradle, "minSdk 23 아님")
 ok("targetSdk = 34" in app_gradle, "targetSdk 34 아님")
 ok('jvmTarget = "17"' in app_gradle and "VERSION_17" in app_gradle, "Java/Kotlin 17 타깃 아님")
+ok("versionCode = 4" in app_gradle, "versionCode 4 아님")
+ok('versionName = "1.3"' in app_gradle, "versionName 1.3 아님")
 ok('id("com.android.application") version "8.5.2"' in root_gradle, "AGP 8.5.2 아님")
 ok('id("org.jetbrains.kotlin.android") version "1.9.24"' in root_gradle, "Kotlin 1.9.24 아님")
 ok('include(":app")' in settings and 'rootProject.name = "grandeur-hev-obd"' in settings, "settings.gradle.kts 내용 오류")
