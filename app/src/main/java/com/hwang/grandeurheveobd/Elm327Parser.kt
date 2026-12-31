@@ -125,16 +125,25 @@ object Elm327Parser {
     }
 
     /**
-     * v1.3 기어 디코더 (실차 학습용).
+     * v1.3.1 기어 디코더 — 실차 확정 매핑 (2026-12-31 실차 사진 R/N/D 순서로 확인: P=0/0, R=7/E, N=6/0, D1=5/1).
      * `7E1 | 22 01 A0` 응답의 pt(= payload에서 "62 01 A0" 3바이트를 뺀 데이터) 기준:
-     *  - pt[20] == 0x00 && pt[21] == 0x00 -> "P" (P단 확정)
-     *  - 그 외 -> "%X/%X" (예: 7/E, 5/1) — P/R/N/D를 한 번 훑어 정확한 매핑을 확정하기 위한 16진 코드
+     *  - pt[20] == 0x00 -> "P"
+     *  - pt[20] == 0x07 -> "R"
+     *  - pt[20] == 0x06 -> "N"
+     *  - pt[20] == 0x05 -> pt[21] 1..8 -> "D1".."D8", 그 외(0 포함) -> "D"
+     *  - 그 외 미지 값 -> "%X/%X" (M/S 수동모드 등 추후 확인용으로 유지)
      * 기존 pt[17]은 6개 스캔 전부 0x00이라 변하지 않아 P에 고정돼 있었다.
      */
     fun decodeGear(pt20: Int, pt21: Int): String {
         val a = pt20 and 0xFF
         val b = pt21 and 0xFF
-        return if (a == 0 && b == 0) "P" else String.format(Locale.US, "%X/%X", a, b)
+        return when (a) {
+            0x00 -> "P"
+            0x07 -> "R"
+            0x06 -> "N"
+            0x05 -> if (b in 1..8) "D$b" else "D"
+            else -> String.format(Locale.US, "%X/%X", a, b)
+        }
     }
 
     /** `7E1 | 22 01 A0` 응답 payload("62 01 A0" + pt)에서 기어 표시 문자열을 직접 추출한다. 형식이 다르면 null. */

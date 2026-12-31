@@ -337,12 +337,28 @@ RAW_7E3_2101_1126 = "\r".join([
 
 
 def decode_gear(pt20, pt21):
-    """Elm327Parser.decodeGear 의 파이썬 포팅 (v1.3)."""
+    """Elm327Parser.decodeGear 의 파이썬 포팅 (v1.3.1 실차 확정 매핑)."""
     a = int(pt20) & 0xFF
     b = int(pt21) & 0xFF
-    if a == 0 and b == 0:
+    if a == 0x00:
         return "P"
+    if a == 0x07:
+        return "R"
+    if a == 0x06:
+        return "N"
+    if a == 0x05:
+        return f"D{b}" if 1 <= b <= 8 else "D"
     return f"{a:X}/{b:X}"
+
+
+def gear_raw(pt20, pt21):
+    """7E1 22 01 A0 응답(47바이트 payload)을 pt[20]/pt[21] 만 지정해 합성한다."""
+    data = bytearray(44)
+    data[13] = 0x4E          # atfTemp 38.0 °C
+    data[20] = int(pt20) & 0xFF
+    data[21] = int(pt21) & 0xFF
+    payload = bytes.fromhex("62 01 A0") + bytes(data)
+    return "\r".join(iso_tp_frames("7E9", payload)) + "\r>"
 
 
 def gear_text(raw, request_header="7E1"):
@@ -535,14 +551,14 @@ def t_v13_gear_probe_pt20_pt21():
     assert len(METRICS["gearSelector"]["sources"]) == 1
     assert len(METRICS["gearNumber"]["sources"]) == 1
     assert "map" not in gs
-    # 6개 실차 스캔 그대로: P / 7/E / 5/1 / 5/1 / 5/1 / 7/E
+    # 6개 실차 스캔 그대로 (v1.3.1 확정 매핑): P / R / D1 / D1 / D1 / R
     cases = (
         (RAW_7E1_2201A0, "P", 0x00, 0x00),
-        (RAW_7E1_2201A0_1123, "7/E", 0x07, 0x0E),
-        (RAW_7E1_2201A0_1124, "5/1", 0x05, 0x01),
-        (RAW_7E1_2201A0_1125_40, "5/1", 0x05, 0x01),
-        (RAW_7E1_2201A0_1125_57, "5/1", 0x05, 0x01),
-        (RAW_7E1_2201A0_1126, "7/E", 0x07, 0x0E),
+        (RAW_7E1_2201A0_1123, "R", 0x07, 0x0E),
+        (RAW_7E1_2201A0_1124, "D1", 0x05, 0x01),
+        (RAW_7E1_2201A0_1125_40, "D1", 0x05, 0x01),
+        (RAW_7E1_2201A0_1125_57, "D1", 0x05, 0x01),
+        (RAW_7E1_2201A0_1126, "R", 0x07, 0x0E),
     )
     for raw, expected, b20, b21 in cases:
         payload = parse(raw, "7E1")[0][1]
@@ -552,12 +568,44 @@ def t_v13_gear_probe_pt20_pt21():
         assert metric_value("gearSelector", raw, "7E1") == float(b20)
         assert metric_value("gearNumber", raw, "7E1") == float(b21)
         assert gear_text(raw) == expected, (expected, gear_text(raw))
-    # 16진 코드는 대문자, 0x00/0x00 이 아니면 0/0 이 아닌 코드로 표시
-    assert decode_gear(0x07, 0x0E) == "7/E"
-    assert decode_gear(0x05, 0x01) == "5/1"
+    # 확정 매핑 직접 검증 (v1.3.1)
     assert decode_gear(0x00, 0x00) == "P"
+    assert decode_gear(0x07, 0x0E) == "R"
+    assert decode_gear(0x06, 0x00) == "N"
+    assert decode_gear(0x05, 0x01) == "D1"
+    assert decode_gear(0x05, 0x06) == "D6"
+    assert decode_gear(0x05, 0x08) == "D8"
+    assert decode_gear(0x05, 0x00) == "D"
+    assert decode_gear(0x05, 0x09) == "D"
+    # 미지 값은 16진 코드로 유지 (M/S 수동모드 등 추후 확인용)
+    assert decode_gear(0x0A, 0x02) == "A/2"
+    assert decode_gear(0x04, 0x03) == "4/3"
     # 짧은/잘못된 응답은 None
     assert gear_text("7E9 03 7F 22 12\r>") is None
+
+
+@test
+def t_v131_gear_confirmed_n_d6_d():
+    # v1.3.1: 실차 스캔에 없던 N(6/0), D6(5/6), D(5/0) 및 미지값을 합성 응답으로 검증
+    for b20, b21, expected in (
+        (0x00, 0x00, "P"),
+        (0x07, 0x0E, "R"),
+        (0x06, 0x00, "N"),
+        (0x05, 0x01, "D1"),
+        (0x05, 0x06, "D6"),
+        (0x05, 0x08, "D8"),
+        (0x05, 0x00, "D"),
+        (0x05, 0x09, "D"),
+        (0x0A, 0x02, "A/2"),
+    ):
+        raw = gear_raw(b20, b21)
+        assert metric_value("gearSelector", raw, "7E1") == float(b20)
+        assert metric_value("gearNumber", raw, "7E1") == float(b21)
+        assert gear_text(raw) == expected, (b20, b21, expected, gear_text(raw))
+    # P/R/N 은 pt[21] 이 0 이 아니어도 pt[20] 만으로 판정
+    assert gear_text(gear_raw(0x07, 0x00)) == "R"
+    assert gear_text(gear_raw(0x06, 0x05)) == "N"
+    assert gear_text(gear_raw(0x00, 0x01)) == "P"
 
 
 @test
