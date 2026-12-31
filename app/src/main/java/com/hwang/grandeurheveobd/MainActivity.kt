@@ -40,7 +40,6 @@ class MainActivity : Activity() {
     private lateinit var prefs: SharedPreferences
 
     private lateinit var graphVoltage: LineGraphView
-    private lateinit var tileMiniVoltage: TileView
     private lateinit var gaugeCurrent: GaugeView
     private lateinit var gaugeVoltage: GaugeView
     private lateinit var tileCoolant: TileView
@@ -117,7 +116,6 @@ class MainActivity : Activity() {
 
     private fun bindViews() {
         graphVoltage = findViewById(R.id.graphVoltage)
-        tileMiniVoltage = findViewById(R.id.tileMiniVoltage)
         gaugeCurrent = findViewById(R.id.gaugeCurrent)
         gaugeVoltage = findViewById(R.id.gaugeVoltage)
         tileCoolant = findViewById(R.id.tileCoolant)
@@ -133,14 +131,15 @@ class MainActivity : Activity() {
     }
 
     private fun setupLabels() {
-        gaugeCurrent.setup("배터리 팩 전류", "A", -140.0, 180.0, 1, 1)
-        gaugeVoltage.setup("배터리 팩 전압", "V", 245.0, 285.0, 0, 1)
-        tileMiniVoltage.setup("배터리전압", "V")
+        graphVoltage.setupTitle("배터리 전압 ", " V")
+        graphVoltage.setValueText("--")
+        gaugeCurrent.setup("배터리팩 전류", "A", -140.0, 180.0, 1, 1)
+        gaugeVoltage.setup("배터리팩 전압", "V", 245.0, 285.0, 0, 1)
         tileCoolant.setup("냉각수온도", "°C")
         tileMotorTemp.setup("모터온도", "°C")
         tileAtfTemp.setup("미션오일온도", "°C")
         tileFuel.setup("연료잔량", "L")
-        tileGps.setup("GPS Height", "m")
+        tileGps.setup("GPS 고도", "m")
         tileGear.setup("기어단수", "")
         cardMotorRpm.setup("모터회전수", "RPM")
         cardEngineRpm.setup("엔진회전수", "RPM")
@@ -149,7 +148,6 @@ class MainActivity : Activity() {
 
     private fun applyTextScale() {
         graphVoltage.textScale = textScaleValue
-        tileMiniVoltage.textScale = textScaleValue
         gaugeCurrent.textScale = textScaleValue
         gaugeVoltage.textScale = textScaleValue
         tileCoolant.textScale = textScaleValue
@@ -246,9 +244,9 @@ class MainActivity : Activity() {
         val bv = v["batteryVoltage"]
         if (bv != null) {
             graphVoltage.addValue(now, bv)
-            tileMiniVoltage.setValue(fmt(bv, 1))
+            graphVoltage.setValueText(fmt(bv, 1))
         } else {
-            tileMiniVoltage.setValue("--")
+            graphVoltage.setValueText("--")
         }
 
         gaugeCurrent.setValue(v["packCurrent"])
@@ -275,7 +273,7 @@ class MainActivity : Activity() {
     private fun onObdStatus(status: String, connected: Boolean) {
         connectionStatus = status
         connectionConnected = connected
-        btnSettings.setColorFilter(if (connected) 0xFF00E676.toInt() else 0xFFFFB300.toInt())
+        btnSettings.setColorFilter(if (connected) 0xFF66BB6A.toInt() else 0xFF90A4AE.toInt())
         dlgStatus?.text = "상태: $status"
     }
 

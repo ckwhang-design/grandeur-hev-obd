@@ -4,4 +4,6 @@
     <color name="yellow">#FFFFEB3B</color>
     <color name="green_line">#FF00E676</color>
     <color name="white">#FFFFFFFF</color>
+    <color name="grid_line">#FF4A5568</color>
+    <color name="cell_bg">#FF050607</color>
 </resources>

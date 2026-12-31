@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  전체 화면 직선 격자 대시보드 (스프레드시트 스타일)
+  - 루트 배경이 격자 선 색(1dp), 각 셀 View 가 1dp margin 으로 떨어져 있어
+    딱 붙은 1dp 단선 격자가 되고 바깥 테두리도 padding 1dp 로 생긴다.
+  - 상단 3칸(1:1:1) : 그래프 | 배터리팩 전류 게이지 | 배터리팩 전압 게이지
+  - 하단 좌측 1/3 (3x2 격자) + 하단 우측 2/3 (3칸) -> 상단 좌/중 경계선과 일직선 정렬
+-->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -7,63 +14,51 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:background="@color/grid_line"
         android:orientation="vertical"
-        android:padding="4dp">
+        android:padding="1dp">
 
-        <!-- 상단: 배터리전압 그래프 | 배터리 팩 전류 게이지 | 배터리 팩 전압 게이지 -->
+        <!-- 상단 3칸 (1 : 1 : 1) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="0.42"
+            android:layout_weight="0.58"
             android:orientation="horizontal">
 
-            <FrameLayout
+            <com.hwang.grandeurheveobd.LineGraphView
+                android:id="@+id/graphVoltage"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="0.28">
-
-                <com.hwang.grandeurheveobd.LineGraphView
-                    android:id="@+id/graphVoltage"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent" />
-
-                <com.hwang.grandeurheveobd.TileView
-                    android:id="@+id/tileMiniVoltage"
-                    android:layout_width="96dp"
-                    android:layout_height="80dp"
-                    android:layout_gravity="bottom|end"
-                    android:layout_marginEnd="4dp"
-                    android:layout_marginBottom="4dp" />
-            </FrameLayout>
+                android:layout_marginEnd="1dp"
+                android:layout_weight="1" />
 
             <com.hwang.grandeurheveobd.GaugeView
                 android:id="@+id/gaugeCurrent"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="0.36" />
+                android:layout_marginEnd="1dp"
+                android:layout_weight="1" />
 
             <com.hwang.grandeurheveobd.GaugeView
                 android:id="@+id/gaugeVoltage"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="0.36" />
+                android:layout_weight="1" />
         </LinearLayout>
 
-        <!-- 하단: 3x2 작은 타일 그리드 | 큰 카드 3개 -->
+        <!-- 하단: 좌측 1/3 = 3x2 격자, 우측 2/3 = 큰 카드 3칸 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="4dp"
-            android:layout_weight="0.58"
+            android:layout_marginTop="1dp"
+            android:layout_weight="0.42"
             android:orientation="horizontal">
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_marginEnd="4dp"
-                android:layout_weight="0.335"
+                android:layout_marginEnd="1dp"
+                android:layout_weight="1"
                 android:orientation="vertical">
 
                 <LinearLayout
@@ -76,14 +71,14 @@
                         android:id="@+id/tileCoolant"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
-                        android:layout_marginEnd="3dp"
+                        android:layout_marginEnd="1dp"
                         android:layout_weight="1" />
 
                     <com.hwang.grandeurheveobd.TileView
                         android:id="@+id/tileMotorTemp"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
-                        android:layout_marginEnd="3dp"
+                        android:layout_marginEnd="1dp"
                         android:layout_weight="1" />
 
                     <com.hwang.grandeurheveobd.TileView
@@ -96,7 +91,7 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="1dp"
                     android:layout_weight="1"
                     android:orientation="horizontal">
 
@@ -104,14 +99,14 @@
                         android:id="@+id/tileFuel"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
-                        android:layout_marginEnd="3dp"
+                        android:layout_marginEnd="1dp"
                         android:layout_weight="1" />
 
                     <com.hwang.grandeurheveobd.TileView
                         android:id="@+id/tileGps"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
-                        android:layout_marginEnd="3dp"
+                        android:layout_marginEnd="1dp"
                         android:layout_weight="1" />
 
                     <com.hwang.grandeurheveobd.TileView
@@ -125,21 +120,21 @@
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="0.665"
+                android:layout_weight="2"
                 android:orientation="horizontal">
 
                 <com.hwang.grandeurheveobd.BigCardView
                     android:id="@+id/cardMotorRpm"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_marginEnd="4dp"
+                    android:layout_marginEnd="1dp"
                     android:layout_weight="1" />
 
                 <com.hwang.grandeurheveobd.BigCardView
                     android:id="@+id/cardEngineRpm"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_marginEnd="4dp"
+                    android:layout_marginEnd="1dp"
                     android:layout_weight="1" />
 
                 <com.hwang.grandeurheveobd.BigCardView
@@ -151,13 +146,15 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- 설정(톱니): 엔진부하 칸 우하단 모서리에 작고 은은하게 -->
     <ImageButton
         android:id="@+id/btnSettings"
-        android:layout_width="52dp"
-        android:layout_height="52dp"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
         android:layout_gravity="bottom|end"
-        android:layout_marginEnd="10dp"
-        android:layout_marginBottom="10dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginBottom="14dp"
+        android:alpha="0.6"
         android:background="@android:color/transparent"
         android:contentDescription="@string/settings"
         android:scaleType="fitCenter"
