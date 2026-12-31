@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.View
@@ -16,7 +17,8 @@ import kotlin.math.sin
 /**
  * 직선 격자 셀용 반원(180°) 아날로그 게이지.
  * - 셀 배경: 매트 검정 단색 (테두리/둥근 모서리 없음 — 격자 선은 레이아웃이 그림)
- * - 상단 중앙 제목 / 원호 눈금 + 흰 바늘 / 큰 노란 현재값 / 단위 / 최고·최저 피크
+ * - 상단 중앙 제목 / 원호 눈금 + 흰 바늘(빨간 센터 라인) / 큰 노란 현재값 / 단위 / 최고·최저 피크
+ * - v1.1: 눈금 숫자·피크 글씨 1.5배 확대, 원호 위 최고(빨강)/최저(하늘색) 삼각형 마커 표시
  */
 class GaugeView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
 
@@ -58,6 +60,19 @@ class GaugeView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         color = Color.WHITE
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
+    }
+    private val needleCenterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFF3B30.toInt()   // 흰 바늘 가운데에 겹치는 빨간 센터 라인
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val peakMarkerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val peakMarkerEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF050607.toInt()
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
     }
     private val hubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
@@ -137,6 +152,26 @@ class GaugeView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         return String.format(Locale.US, "%.${d}f", y)
     }
 
+    /** 원호 위에 피크(최고/최저) 위치를 표시하는 작은 삼각형 마커. 범위를 벗어나면 양 끝에 클램프. */
+    private fun drawPeakMarker(canvas: Canvas, cx: Float, cy: Float, r: Float, peak: Double, color: Int) {
+        val frac = ((peak - minValue) / (maxValue - minValue)).coerceIn(0.0, 1.0)
+        val a = Math.toRadians((180.0 + 180.0 * frac).toDouble())
+        val cosA = cos(a).toFloat()
+        val sinA = sin(a).toFloat()
+        val tip = r + 7f * density
+        val base = r - 4.5f * density
+        val half = 5.5f * density
+        val path = Path()
+        path.moveTo(cx + tip * cosA, cy + tip * sinA)
+        path.lineTo(cx + base * cosA - half * sinA, cy + base * sinA + half * cosA)
+        path.lineTo(cx + base * cosA + half * sinA, cy + base * sinA - half * cosA)
+        path.close()
+        peakMarkerPaint.color = color
+        canvas.drawPath(path, peakMarkerPaint)
+        peakMarkerEdgePaint.strokeWidth = 1.2f * density
+        canvas.drawPath(path, peakMarkerEdgePaint)
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
@@ -147,8 +182,10 @@ class GaugeView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
         val cx = w / 2f
-        val cy = h * 0.50f
-        val r = min(w * 0.35f, h * 0.30f)
+        // v1.1: 피크(최고/최저) 글씨를 1.5배(0.060h -> 0.090h)로 키우면서 하단 여백을 확보하기 위해
+        // 게이지 중심과 현재값을 v1.0(cy 0.50h, 값 0.60h)보다 살짝 위로 올렸다.
+        val cy = h * 0.465f
+        val r = min(w * 0.35f, h * 0.29f)
         val startAngle = 180f
         val sweep = 180f
 
@@ -177,8 +214,27 @@ class GaugeView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
             canvas.drawLine(cx + inner * cosA, cy + inner * sinA, cx + outer * cosA, cy + outer * sinA, tickPaint)
         }
 
+        // 바늘 (숫자 아래에 깔리도록 눈금 숫자보다 먼저 그림)
+        if (value != null) {
+            val frac = ((displayValue - minValue) / (maxValue - minValue)).coerceIn(0.0, 1.0)
+            val a = Math.toRadians((startAngle + sweep * frac).toDouble())
+            val cosA = cos(a).toFloat()
+            val sinA = sin(a).toFloat()
+            needlePaint.strokeWidth = 4.5f * density
+            canvas.drawLine(cx, cy, cx + r * 0.86f * cosA, cy + r * 0.86f * sinA, needlePaint)
+            // 흰 바늘 가운데에 빨간 센터 라인 한 줄을 바늘 끝까지 겹쳐 그린다
+            needleCenterPaint.strokeWidth = 1.8f * density
+            canvas.drawLine(cx, cy, cx + r * 0.86f * cosA, cy + r * 0.86f * sinA, needleCenterPaint)
+            canvas.drawCircle(cx, cy, 4.5f * density, hubPaint)
+        }
+
+        // 피크 마커: 원호 위에 최저(하늘색 #38BDF8) → 최고(빨강 #FF5252) 순서로 실시간 표시
+        peakMin?.let { drawPeakMarker(canvas, cx, cy, r, it, 0xFF38BDF8.toInt()) }
+        peakMax?.let { drawPeakMarker(canvas, cx, cy, r, it, 0xFFFF5252.toInt()) }
+
         // 눈금 숫자 5개: 양 끝은 호 바깥, 나머지 3개는 호 안쪽
-        val tickSize = h * 0.060f * textScale
+        // v1.1: 눈금 숫자 폰트 1.5배 (0.060h -> 0.090h)
+        val tickSize = h * 0.090f * textScale
         textPaint.color = Color.WHITE
         for (k in 0..4) {
             val f = k / 4f
@@ -193,26 +249,15 @@ class GaugeView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
             canvas.drawText(label, x, baseline, textPaint)
         }
 
-        // 바늘 (숫자 아래에 깔리도록 먼저 그림)
-        if (value != null) {
-            val frac = ((displayValue - minValue) / (maxValue - minValue)).coerceIn(0.0, 1.0)
-            val a = Math.toRadians((startAngle + sweep * frac).toDouble())
-            val cosA = cos(a).toFloat()
-            val sinA = sin(a).toFloat()
-            needlePaint.strokeWidth = 3f * density
-            canvas.drawLine(cx, cy, cx + r * 0.86f * cosA, cy + r * 0.86f * sinA, needlePaint)
-            canvas.drawCircle(cx, cy, 4.5f * density, hubPaint)
-        }
-
-        // 제목 (셀 상단 중앙)
+        // 제목 (셀 상단 중앙) — v1.1: 원호/피크 마커 쪽 여유를 위해 v1.0(0.035h)보다 살짝 위로
         labelPaint.color = Color.WHITE
         val titleSize = fitSize(labelPaint, title, h * 0.085f * textScale, w * 0.92f)
-        canvas.drawText(title, cx, h * 0.035f + titleSize, labelPaint)
+        canvas.drawText(title, cx, h * 0.025f + titleSize, labelPaint)
 
         // 현재값 (게이지 아래 중앙, 큰 노란 숫자)
         val valueText = if (value == null) "--" else fmt(value!!, decimals)
         fitSize(valuePaint, valueText, h * 0.185f * textScale, w * 0.80f)
-        val valueCenterY = h * 0.60f
+        val valueCenterY = h * 0.57f
         val valueBaseline = valueCenterY - (valuePaint.descent() + valuePaint.ascent()) / 2f
         canvas.drawText(valueText, cx, valueBaseline, valuePaint)
 
@@ -225,13 +270,13 @@ class GaugeView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
             canvas.drawText(unit, cx, unitBaseline, labelPaint)
         }
 
-        // 피크 기록
+        // 피크 기록 (v1.1: 폰트 크기 v1.0의 정확히 1.5배 — 0.060h -> 0.090h, 두 줄 간격 1.20배)
         labelPaint.color = Color.WHITE
-        val peakSize = fitSize(labelPaint, "최고: -000.0", h * 0.060f * textScale, w * 0.90f)
+        val peakSize = fitSize(labelPaint, "최고: -000.0", h * 0.090f * textScale, w * 0.90f)
         val maxText = "최고: " + (peakMax?.let { fmt(it, peakDecimals) } ?: "--")
         val minText = "최저: " + (peakMin?.let { fmt(it, peakDecimals) } ?: "--")
         canvas.drawText(maxText, cx, h * 0.845f, labelPaint)
-        canvas.drawText(minText, cx, h * 0.845f + peakSize * 1.25f, labelPaint)
+        canvas.drawText(minText, cx, h * 0.845f + peakSize * 1.20f, labelPaint)
 
         if (animating) postInvalidateOnAnimation()
     }

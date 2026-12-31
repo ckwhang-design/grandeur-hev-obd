@@ -2,9 +2,10 @@
 # -*- coding: utf-8 -*-
 """
 Elm327Parser.kt / PidConfig.kt 의 로직을 파이썬으로 포팅한 단위 테스트.
-- ISO-TP 멀티프레임 재조립 (7E4 21 01 = 62바이트 응답)
+- ISO-TP 멀티프레임 재조립 (7E4 21 01 = 61바이트 응답, 7E3 21 01 = 20바이트, 7E1 22 01 A0 = 47바이트)
+- 2026-12-31 실차(그랜저 IG HEV 2020 G4KK) RAW 진단 스캔 프레임 그대로 디코딩 (v1.1 보정값 검증)
 - 표준 OBD-II / 현대 HEV 확장 PID 디코딩 (assets/obd_pids.json 그대로 사용)
-- 헤더 필터링, 무응답/오류 응답 처리
+- 헤더 필터링, 무응답/오류 응답 처리, nullWhenZero 안전 가드
 실행: python3 tools/test_elm327.py
 """
 import json
@@ -167,6 +168,9 @@ def decode_payload(src, payload):
     raw = read_raw(src.get("decoder", "u8").lower(), payload, start)
     if raw is None:
         return None
+    # Kotlin PidConfig.decodePayload 와 동일: raw 0x00 이면 미수신(null) 처리
+    if src.get("nullWhenZero", False) and raw == 0.0:
+        return None
     v = raw
     mask = int(src.get("mask", -1))
     shift = int(src.get("shift", 0))
@@ -237,6 +241,43 @@ def approx(a, b, tol=1e-6):
     assert abs(a - b) <= tol, f"expected {b}, got {a}"
 
 
+# ----------------------------------------------------------------------------
+# 2026-12-31 실차 RAW 진단 스캔 원문 (그랜저 IG HEV 2020 G4KK, Vgate iCar Pro 2S)
+# ----------------------------------------------------------------------------
+RAW_7E4_2101 = "\r".join([
+    "7EC103D6101FFFFFFFF",
+    "7EC2162119415E00300",
+    "7EC22190A4E12121212",
+    "7EC236940C2000EB738",
+    "7EC24B72700008A0006",
+    "7EC251F4000061E6C00",
+    "7EC2601A20500019293",
+    "7EC2701061BA26D0107",
+    "7EC280000000003E800",
+]) + "\r\r>"
+
+RAW_7E4_019A = "\r".join([
+    "7EC1008419A070041F1",
+    "7EC2100190000000000",
+]) + "\r\r>"
+
+RAW_7E3_2101 = "\r".join([
+    "7EB10146101FF010000",
+    "7EB216000600A672936",
+    "7EB220000004A047C36",
+]) + "\r\r>"
+
+RAW_7E1_2201A0 = "\r".join([
+    "7E9102F6201A0FF3FDF",
+    "7E921800000000D0000",
+    "7E9220000004E000000",
+    "7E923000000000000FF",
+    "7E924F0C0F300000000",
+    "7E9250000008ACD91E6",
+    "7E92674DE8ACC0000AA",
+]) + "\r\r>"
+
+
 TESTS = []
 
 
@@ -274,95 +315,78 @@ def t_control_module_voltage_and_atrv_source_index():
 
 
 @test
-def t_multiframe_7E4_2101_current_voltage_motor_rpm():
-    # 62바이트 payload: 61 01 + 60바이트
-    data = bytearray(60)
-    # overall byte 10-11 = data[8:10] = -1167 (-116.7 A)
-    data[8:10] = (-1167 & 0xFFFF).to_bytes(2, "big")
-    # overall byte 12-13 = data[10:12] = 2550 (255.0 V)
-    data[10:12] = (2550).to_bytes(2, "big")
-    # overall byte 53-54 = data[51:53] = -1500 rpm
-    data[51:53] = (-1500 & 0xFFFF).to_bytes(2, "big")
-    payload = bytes.fromhex("61 01") + bytes(data)
-    assert len(payload) == 62
-    raw = "\r".join(iso_tp_frames("7EC", payload)) + "\r\r>"
-    assert raw.count("7EC") == 9  # 첫 프레임 1 + 연속 8 = 9프레임 (62바이트)
-    msgs = parse(raw, "7E4")
+def t_real_7E4_2101_bms_current_voltage():
+    # 실차 원문: 7EC 10 3D 61 01 ... = 61바이트 (61 01 + 59데이터)
+    msgs = parse(RAW_7E4_2101, "7E4")
     assert len(msgs) == 1
-    assert msgs[0][0] == 0x7EC and len(msgs[0][1]) == 62
-    approx(metric_value("packCurrent", raw, "7E4"), -116.7, 1e-6)
-    approx(metric_value("packVoltage", raw, "7E4"), 255.0, 1e-6)
-    approx(metric_value("motorRpm", raw, "7E4"), -1500.0, 1e-6)
+    assert msgs[0][0] == 0x7EC and len(msgs[0][1]) == 61
+    payload = msgs[0][1]
+    assert payload[:2] == bytes.fromhex("61 01")
+    # p = 61 01 뒤 데이터: p[4]=0x62(SOC 49%), p[10:12]=0x0019 -> +2.5 A, p[12:14]=0x0A4E -> 263.8 V
+    assert payload[2 + 4] == 0x62
+    assert payload[2 + 10:2 + 12] == bytes.fromhex("00 19")
+    assert payload[2 + 12:2 + 14] == bytes.fromhex("0A 4E")
+    approx(metric_value("packCurrent", RAW_7E4_2101, "7E4"), 2.5, 1e-9)
+    approx(metric_value("packVoltage", RAW_7E4_2101, "7E4"), 263.8, 1e-9)
+    # v1.0 오독 원인: BMS p[51:53]=0x0107(263)을 motorRpm으로 읽음(화면 267).
+    # v1.1에서 motorRpm은 7E3 21 01만 사용 → 7E4 응답으로는 값이 나오면 안 된다.
+    assert metric_value("motorRpm", RAW_7E4_2101, "7E4") is None
 
 
 @test
-def t_multiframe_7E4_220101_offsets():
-    data = bytearray(60)
-    data[7:9] = (1732 & 0xFFFF).to_bytes(2, "big")      # 173.2 A
-    data[9:11] = (2756).to_bytes(2, "big")             # 275.6 V
-    data[50:52] = (-420 & 0xFFFF).to_bytes(2, "big")   # -420 rpm
-    payload = bytes.fromhex("62 01 01") + bytes(data)
-    raw = "\r".join(iso_tp_frames("7EC", payload)) + "\r>"
-    approx(metric_value("packCurrent", raw, "7E4"), 173.2, 1e-6)
-    approx(metric_value("packVoltage", raw, "7E4"), 275.6, 1e-6)
-    approx(metric_value("motorRpm", raw, "7E4"), -420.0, 1e-6)
+def t_real_7E4_019A_cross_check_current_voltage():
+    msgs = parse(RAW_7E4_019A, "7E4")
+    assert msgs[0][0] == 0x7EC and len(msgs[0][1]) == 8
+    assert msgs[0][1] == bytes.fromhex("41 9A 07 00 41 F1 00 19")
+    # b[2]=0x07,b[3]=0x00 은 지원 비트맵(전압 아님). b[4:6]=0x41F1/64=263.765625 V, b[6:8]=0x0019 -> +2.5 A
+    approx(metric_value("packCurrent", RAW_7E4_019A, "7E4"), 2.5, 1e-9)
+    approx(metric_value("packVoltage", RAW_7E4_019A, "7E4"), 263.765625, 1e-6)
 
 
 @test
-def t_01_9A_sae_hybrid_voltage_current():
-    payload = bytes.fromhex("41 9A") + (255 * 64).to_bytes(2, "big") + (250).to_bytes(2, "big")
-    raw = "\r".join(iso_tp_frames("7EC", payload)) + "\r>"
-    approx(metric_value("packVoltage", raw, "7E4"), 255.0, 1e-6)
-    approx(metric_value("packCurrent", raw, "7E4"), 25.0, 1e-6)
+def t_real_7E3_2101_mcu_motor_temp_and_rpm():
+    msgs = parse(RAW_7E3_2101, "7E3")
+    assert len(msgs) == 1 and msgs[0][0] == 0x7EB
+    payload = msgs[0][1]
+    assert len(payload) == 20
+    assert payload[:6] == bytes.fromhex("61 01 FF 01 00 00")  # 앞 4바이트 pm[0..3]은 고정 필러
+    # pm[4]=0x60(96)-40=56.0 °C, pm[11:13]=0x0000 signed = 0 RPM (P 정차)
+    assert payload[2 + 4] == 0x60
+    assert payload[2 + 11:2 + 13] == bytes.fromhex("00 00")
+    approx(metric_value("motorTemp", RAW_7E3_2101, "7E3"), 56.0, 1e-9)
+    approx(metric_value("motorRpm", RAW_7E3_2101, "7E3"), 0.0, 1e-9)
 
 
 @test
-def t_7E3_22E002_motor_temp_and_rpm():
-    data = bytearray(50)
-    data[1:3] = (3000).to_bytes(2, "big")            # offset 1 (overall byte 4-5)
-    data[9:11] = (6000).to_bytes(2, "big")           # 60.00 °C
-    payload = bytes.fromhex("62 E0 02") + bytes(data)
-    raw = "\r".join(iso_tp_frames("7EB", payload)) + "\r>"
-    approx(metric_value("motorTemp", raw, "7E3"), 60.0, 1e-6)
-    approx(metric_value("motorRpm", raw, "7E3"), 3000.0, 1e-6)
+def t_real_7E1_2201A0_tcu_atf_temp_and_gear():
+    msgs = parse(RAW_7E1_2201A0, "7E1")
+    assert len(msgs) == 1 and msgs[0][0] == 0x7E9
+    payload = msgs[0][1]
+    assert len(payload) == 47
+    assert payload[:3] == bytes.fromhex("62 01 A0")
+    # pt = 62 01 A0 뒤 데이터: pt[13]=0x4E(78)-40=38.0 °C, pt[17]=0x00 -> P
+    assert payload[3 + 13] == 0x4E
+    assert payload[3 + 10] == 0x00  # v1.0이 읽던 자리(-40.0 °C 오표시)
+    approx(metric_value("atfTemp", RAW_7E1_2201A0, "7E1"), 38.0, 1e-9)
+    sel = decode_payload(METRICS["gearSelector"]["sources"][0], payload)
+    assert sel == 0.0 and METRICS["gearSelector"]["sources"][0]["map"]["0"] == "P"
+    gn = decode_payload(METRICS["gearNumber"]["sources"][0], payload)
+    approx(gn, 0.0)
 
 
 @test
-def t_7E1_21A0_tcu_atf_gear_engine_rpm():
-    data = bytearray(40)
-    data[2:4] = (3212).to_bytes(2, "big")   # 803 rpm (offset 2)
-    data[11] = 89                            # 49 °C (offset 11)
-    data[19] = 4                             # gear number
-    payload = bytes.fromhex("61 A0") + bytes(data)
-    raw = "\r".join(iso_tp_frames("7E9", payload)) + "\r>"
-    approx(metric_value("atfTemp", raw, "7E1"), 49.0, 1e-6)
-    approx(metric_value("gearNumber", raw, "7E1"), 4.0, 1e-6)
-    approx(metric_value("engineRpm", raw, "7E1"), 803.0, 1e-6)
-
-
-@test
-def t_7E1_2201A0_selector_gear_and_7E1_2201A4_nibble():
-    data = bytearray(40)
-    data[10] = 89   # offset 10 -> 49 °C
-    data[17] = 8    # selector D
-    data[18] = 4    # gear 4
+def t_atf_nullWhenZero_guard():
+    # 미션오일온도 자리(raw)가 0x00 이면 -40.0 대신 -- (None) 처리
+    data = bytearray(44)
+    data[13] = 0x00
     payload = bytes.fromhex("62 01 A0") + bytes(data)
     raw = "\r".join(iso_tp_frames("7E9", payload)) + "\r>"
-    approx(metric_value("atfTemp", raw, "7E1"), 49.0, 1e-6)
-    msgs = parse(raw, "7E1")
-    sel = decode_payload(METRICS["gearSelector"]["sources"][0], msgs[0][1])
-    assert sel == 8.0 and METRICS["gearSelector"]["sources"][0]["map"][str(int(sel))] == "D"
-    gn = decode_payload(METRICS["gearNumber"]["sources"][0], msgs[0][1])
-    approx(gn, 4.0)
+    assert metric_value("atfTemp", raw, "7E1") is None
 
-    # 22 01 A4: offset 20, low nibble
-    data2 = bytearray(40)
-    data2[20] = 0x35  # low nibble = 5
-    payload2 = bytes.fromhex("62 01 A4") + bytes(data2)
-    raw2 = "\r".join(iso_tp_frames("7E9", payload2)) + "\r>"
-    msgs2 = parse(raw2, "7E1")
-    v = decode_payload(METRICS["gearNumber"]["sources"][2], msgs2[0][1])
-    approx(v, 5.0)
+    data[13] = 0x4E
+    payload = bytes.fromhex("62 01 A0") + bytes(data)
+    raw = "\r".join(iso_tp_frames("7E9", payload)) + "\r>"
+    approx(metric_value("atfTemp", raw, "7E1"), 38.0, 1e-9)
 
 
 @test
@@ -401,6 +425,9 @@ def t_non_data_and_negative_response():
     msgs = parse("7EC 03 7F 22 11\r>", "7E4")
     assert msgs[0][1] == bytes.fromhex("7F 22 11")
     assert metric_value("packCurrent", "7EC 03 7F 22 11\r>", "7E4") is None
+    # 실차 스캔의 미지원 응답(7F 22 12, 7F 21 11)도 값이 나오면 안 된다
+    assert metric_value("motorTemp", "7EB 03 7F 22 12\r>", "7E3") is None
+    assert metric_value("atfTemp", "7E9 03 7F 21 11\r>", "7E1") is None
 
 
 @test
@@ -439,6 +466,23 @@ def t_config_sanity():
             if s.get("type") == "obd":
                 assert s["decoder"] in valid_dec, s
                 assert s["offset"] >= 0
+
+    # v1.1 실차 보정값 고정 (회귀 방지)
+    pc = METRICS["packCurrent"]["sources"][0]
+    assert (pc["header"], pc["cmd"], pc["offset"], pc["decoder"], pc["scale"]) == ("7E4", "21 01", 10, "s16be", 0.1)
+    pc2 = METRICS["packCurrent"]["sources"][1]
+    assert (pc2["header"], pc2["cmd"], pc2["offset"], pc2["decoder"], pc2["scale"]) == ("7E4", "01 9A", 4, "s16be", 0.1)
+    pv = METRICS["packVoltage"]["sources"][0]
+    assert (pv["header"], pv["cmd"], pv["offset"], pv["decoder"], pv["scale"]) == ("7E4", "21 01", 12, "u16be", 0.1)
+    pv2 = METRICS["packVoltage"]["sources"][1]
+    assert (pv2["header"], pv2["cmd"], pv2["offset"], pv2["decoder"], pv2["scale"]) == ("7E4", "01 9A", 2, "u16be", 0.015625)
+    mt = METRICS["motorTemp"]["sources"][0]
+    assert (mt["header"], mt["cmd"], mt["offset"], mt["decoder"], mt["bias"]) == ("7E3", "21 01", 4, "u8", -40)
+    at = METRICS["atfTemp"]["sources"][0]
+    assert (at["header"], at["cmd"], at["offset"], at["decoder"], at["bias"]) == ("7E1", "22 01 A0", 13, "u8", -40)
+    assert at.get("nullWhenZero") is True
+    mr = METRICS["motorRpm"]["sources"][0]
+    assert (mr["header"], mr["cmd"], mr["offset"], mr["decoder"]) == ("7E3", "21 01", 11, "s16be")
 
 
 def main():

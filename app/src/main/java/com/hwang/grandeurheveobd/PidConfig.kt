@@ -15,6 +15,8 @@ import java.util.Locale
  *  - offset   = service + respPid 뒤(데이터 영역)에서 읽기 시작할 바이트 위치
  *  - decoder  = u8, s8, u16be, s16be, u16le, s16le, u32be, s32be, f32be, f32le
  *  - 값 = ((raw >> shift) & mask) * scale + bias   (mask = -1 이면 마스크 없음)
+ *  - nullWhenZero = true 이면 그 자리의 raw 값이 0x00 일 때 -40 같은 가짜 값 대신
+ *    미수신(--)으로 처리한다 (예: 미션오일온도 자리 0x00).
  */
 data class PidSource(
     val type: String,
@@ -28,6 +30,7 @@ data class PidSource(
     val bias: Double,
     val shift: Int,
     val mask: Int,
+    val nullWhenZero: Boolean,
     val map: Map<Int, String>
 )
 
@@ -127,6 +130,7 @@ data class PidConfig(
                                 bias = s.optDouble("bias", 0.0),
                                 shift = s.optInt("shift", 0),
                                 mask = s.optInt("mask", -1),
+                                nullWhenZero = s.optBoolean("nullWhenZero", false),
                                 map = map
                             )
                         )
@@ -161,6 +165,7 @@ data class PidConfig(
             val start = prefix + src.offset
             if (start < 0 || start >= payload.size) return null
             val raw = readRaw(src.decoder, payload, start) ?: return null
+            if (src.nullWhenZero && raw == 0.0) return null
 
             var v = raw
             if (src.mask != -1 || src.shift > 0) {

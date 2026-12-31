@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "fuelTankLiters": 65,
   "diagnostics": [
     "AT I",
@@ -53,10 +53,10 @@
       "label": "배터리 팩 전류",
       "unit": "A",
       "decimals": 1,
+      "note": "v1.1 실차(그랜저 IG HEV 2020 G4KK) RAW 스캔 보정: 7E4 21 01 응답 p[10:12]=0x0019 -> signed 25 / 10 = +2.5 A (p는 61 01 뒤 데이터). 교차검증 7E4 01 9A b[6:8]=0x0019 -> +2.5 A. v1.0은 01 9A b[4:6]을 전류로 읽어 1709.9 A로 오독.",
       "sources": [
-        { "type": "obd", "header": "7E4", "cmd": "01 9A", "service": "41", "respPid": "9A", "offset": 2, "decoder": "s16be", "scale": 0.1 },
-        { "type": "obd", "header": "7E4", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 8, "decoder": "s16be", "scale": 0.1 },
-        { "type": "obd", "header": "7E4", "cmd": "22 01 01", "service": "62", "respPid": "0101", "offset": 7, "decoder": "s16be", "scale": 0.1 }
+        { "type": "obd", "header": "7E4", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 10, "decoder": "s16be", "scale": 0.1 },
+        { "type": "obd", "header": "7E4", "cmd": "01 9A", "service": "41", "respPid": "9A", "offset": 4, "decoder": "s16be", "scale": 0.1 }
       ]
     },
     {
@@ -64,10 +64,10 @@
       "label": "배터리 팩 전압",
       "unit": "V",
       "decimals": 1,
+      "note": "v1.1 실차 보정: 7E4 21 01 p[12:14]=0x0A4E=2638 / 10 = 263.8 V. 교차검증 7E4 01 9A b[4:6]=0x41F1 / 64 = 263.77 V. v1.0은 01 9A b[2:4](지원 비트맵 0x0700)를 읽어 28.0 V로 오독.",
       "sources": [
-        { "type": "obd", "header": "7E4", "cmd": "01 9A", "service": "41", "respPid": "9A", "offset": 0, "decoder": "u16be", "scale": 0.015625 },
-        { "type": "obd", "header": "7E4", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 10, "decoder": "u16be", "scale": 0.1 },
-        { "type": "obd", "header": "7E4", "cmd": "22 01 01", "service": "62", "respPid": "0101", "offset": 9, "decoder": "u16be", "scale": 0.1 }
+        { "type": "obd", "header": "7E4", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 12, "decoder": "u16be", "scale": 0.1 },
+        { "type": "obd", "header": "7E4", "cmd": "01 9A", "service": "41", "respPid": "9A", "offset": 2, "decoder": "u16be", "scale": 0.015625 }
       ]
     },
     {
@@ -84,9 +84,9 @@
       "label": "모터온도",
       "unit": "°C",
       "decimals": 1,
+      "note": "v1.1 실차 보정: 7E3 21 01 응답 pm[4]=0x60(96)-40=56.0 °C (pm은 61 01 뒤 데이터). 22 E0 02 / 22 01 02는 이 차량에서 미지원(7F 22 12). 주행 실측 시 대조 후보: pm[6]=0x60(56 °C), pm[8]=0x67(63 °C).",
       "sources": [
-        { "type": "obd", "header": "7E3", "cmd": "22 E0 02", "service": "62", "respPid": "E002", "offset": 9, "decoder": "s16be", "scale": 0.01 },
-        { "type": "obd", "header": "7E3", "cmd": "22 01 02", "service": "62", "respPid": "0102", "offset": 9, "decoder": "s16be", "scale": 0.01 }
+        { "type": "obd", "header": "7E3", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 4, "decoder": "u8", "bias": -40 }
       ]
     },
     {
@@ -94,9 +94,9 @@
       "label": "미션오일온도",
       "unit": "°C",
       "decimals": 1,
+      "note": "v1.1 실차 보정: 7E1 22 01 A0 응답 pt[13]=0x4E(78)-40=38.0 °C (pt는 62 01 A0 뒤 데이터). v1.0은 pt[10]=0x00을 읽어 -40.0 °C로 표시. raw 0x00은 무효(미수신 자리)로 보고 -- 처리(nullWhenZero).",
       "sources": [
-        { "type": "obd", "header": "7E1", "cmd": "21 A0", "service": "61", "respPid": "A0", "offset": 11, "decoder": "u8", "bias": -40 },
-        { "type": "obd", "header": "7E1", "cmd": "22 01 A0", "service": "62", "respPid": "01A0", "offset": 10, "decoder": "u8", "bias": -40 }
+        { "type": "obd", "header": "7E1", "cmd": "22 01 A0", "service": "62", "respPid": "01A0", "offset": 13, "decoder": "u8", "bias": -40, "nullWhenZero": true }
       ]
     },
     {
@@ -146,10 +146,9 @@
       "label": "모터회전수",
       "unit": "RPM",
       "decimals": 0,
+      "note": "v1.1 실차 보정: 7E3 21 01 응답 pm[11:13]=0x0000 signed = 0 RPM (P 정차). pm[0..3]=FF 01 00 00은 현대 ECU 공통 고정 필러라 pm[2:4]는 RPM이 아님. v1.0은 7E4 21 01(BMS) p[51:53]=0x0107(263, 화면 표시 순간 267)을 모터 RPM으로 오독.",
       "sources": [
-        { "type": "obd", "header": "7E4", "cmd": "22 01 01", "service": "62", "respPid": "0101", "offset": 50, "decoder": "s16be" },
-        { "type": "obd", "header": "7E4", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 51, "decoder": "s16be" },
-        { "type": "obd", "header": "7E3", "cmd": "22 E0 02", "service": "62", "respPid": "E002", "offset": 1, "decoder": "s16be" }
+        { "type": "obd", "header": "7E3", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 11, "decoder": "s16be" }
       ]
     },
     {
