@@ -302,6 +302,10 @@ ok("PowerBoxView" not in main_kt and "boxAvailPower" not in main_kt, "MainActivi
 ok("PowerBoxView" not in read(os.path.join(RES_DIR, "layout", "activity_main.xml")), "activity_main.xml 에 구 PowerBoxView 가 남아 있음")
 ok("setPowers" not in main_kt, "MainActivity 에 구 setPowers 호출이 남아 있음")
 ok("decodeGear" in read(os.path.join(JAVA_DIR, "ObdManager.kt")), "ObdManager 에 decodeGear 사용 없음")
+# v1.4.1: 모터온도 1순위 7E3 21 02(p[15] s8, -40..180 범위 검사) + 2순위 폴백. 범위 검사는 PidConfig.decodePayload 에서 null 처리
+pid_cfg_kt = read(os.path.join(JAVA_DIR, "PidConfig.kt"))
+ok("minValue" in pid_cfg_kt and "maxValue" in pid_cfg_kt, "PidConfig 에 min/max 범위 검사 없음")
+ok("v < src.minValue || v > src.maxValue" in pid_cfg_kt, "PidConfig.decodePayload 에 범위 밖 null 처리 없음")
 ok("ACCESS_FINE_LOCATION" in main_kt, "위치 권한 요청 코드 없음")
 
 # ------------------------------------------------------------------ 앱 빌드 설정 / 버전 호환
@@ -313,8 +317,8 @@ ok("compileSdk = 34" in app_gradle, "compileSdk 34 아님")
 ok("minSdk = 23" in app_gradle, "minSdk 23 아님")
 ok("targetSdk = 34" in app_gradle, "targetSdk 34 아님")
 ok('jvmTarget = "17"' in app_gradle and "VERSION_17" in app_gradle, "Java/Kotlin 17 타깃 아님")
-ok("versionCode = 6" in app_gradle, "versionCode 6 아님")
-ok('versionName = "1.4"' in app_gradle, "versionName 1.4 아님")
+ok("versionCode = 7" in app_gradle, "versionCode 7 아님")
+ok('versionName = "1.4.1"' in app_gradle, "versionName 1.4.1 아님")
 ok('id("com.android.application") version "8.5.2"' in root_gradle, "AGP 8.5.2 아님")
 ok('id("org.jetbrains.kotlin.android") version "1.9.24"' in root_gradle, "Kotlin 1.9.24 아님")
 ok('include(":app")' in settings and 'rootProject.name = "grandeur-hev-obd"' in settings, "settings.gradle.kts 내용 오류")
@@ -361,6 +365,25 @@ for m in cfg.get("metrics", []):
             ok(isinstance(s.get("offset"), int) and s["offset"] >= 0, f"metric {m.get('id')} offset 오류")
             ok(s.get("service") and s.get("cmd"), f"metric {m.get('id')} service/cmd 누락")
             ok(s.get("header") in (None, "7DF", "7E0", "7E1", "7E2", "7E3", "7E4"), f"metric {m.get('id')} header {s.get('header')}")
+
+# v1.4.1: diagnostics = 기존 34개 + 7E3/7E2 프로브 6개 = 40개
+_diag = cfg.get("diagnostics", [])
+ok(len(_diag) == 40, f"diagnostics 개수가 40개가 아님: {len(_diag)}")
+for probe in ("7E3|21 02", "7E3|21 03", "7E3|22 E0 01", "7E3|22 E0 03", "7E2|21 01", "7E2|21 02"):
+    ok(probe in _diag, f"diagnostics 에 '{probe}' 없음")
+ok(_diag[-6:] == ["7E3|21 02", "7E3|21 03", "7E3|22 E0 01", "7E3|22 E0 03", "7E2|21 01", "7E2|21 02"],
+   f"diagnostics 끝 6개가 새 프로브가 아님: {_diag[-6:]}")
+_mt = next((m.get("sources", []) for m in cfg.get("metrics", []) if m.get("id") == "motorTemp"), [])
+ok(len(_mt) == 2, f"motorTemp 소스가 2개(1순위+폴백)가 아님: {len(_mt)}")
+if len(_mt) == 2:
+    _p1, _p2 = _mt
+    ok((_p1.get("header"), _p1.get("cmd"), _p1.get("service"), _p1.get("respPid"), _p1.get("offset"), _p1.get("decoder")) ==
+       ("7E3", "21 02", "61", "02", 15, "s8"), f"motorTemp 1순위 소스 불일치: {_p1}")
+    ok(float(_p1.get("scale", 1.0)) == 1.0 and float(_p1.get("bias", 0.0)) == 0.0, "motorTemp 1순위 scale/bias 불일치")
+    ok(_p1.get("min") == -40 and _p1.get("max") == 180, f"motorTemp 1순위 min/max 불일치: {_p1.get('min')}..{_p1.get('max')}")
+    ok((_p2.get("header"), _p2.get("cmd"), _p2.get("service"), _p2.get("respPid"), _p2.get("offset"), _p2.get("decoder")) ==
+       ("7E3", "21 01", "61", "01", 8, "u8"), f"motorTemp 폴백 소스 불일치: {_p2}")
+    ok(float(_p2.get("bias", 0.0)) == -40, "motorTemp 폴백 bias -40 아님")
 
 # ------------------------------------------------------------------ 금지 표현 / 개인정보
 forbidden = ["오빠"]

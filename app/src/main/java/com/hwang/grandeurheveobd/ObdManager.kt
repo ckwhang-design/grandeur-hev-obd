@@ -374,6 +374,10 @@ class ObdManager(
         // v1.2: packCurrent · packVoltage · availChargeKw · availDischargeKw 는 모두 `7E4 | 21 01` 한 응답에서 나온다
         //       → 가용전력 박스 추가로 늘어나는 통신은 0회.
         // v1.4: socPct(배터리 잔량)도 같은 `7E4 | 21 01` 응답의 p[4] → 추가 통신 0회.
+        // v1.4.1: motorTemp 는 1순위 `7E3 | 21 02`(p[15] s8, -40..180°C) → 실패/범위 밖이면 2순위 `7E3 | 21 01`(pm[8]-40).
+        //         한 번 2순위로 폴백되면 activeSource 캐시(아래 order·activeSource)가 2순위를 먼저 조회하므로
+        //         21 01 이 성공하는 동안 21 02 를 매 주기 다시 묻지 않는다(헛통신 없음). 재연결·캐시 리셋 시에만 1순위부터 재시도.
+        //         두 소스 모두 실패하면 lastAllFail 로 10초 백오프(기존 방식과 동일).
         // v1.3: atfTemp · gearSelector · gearNumber · motorRpm 은 모두 `7E1 | 22 01 A0` 한 응답에서 나온다 → 추가 통신 0회.
         val respCache = HashMap<String, List<Elm327Parser.IsoMessage>>()
         var gearProbeA: Int? = null  // pt[20]
@@ -438,6 +442,8 @@ class ObdManager(
     private fun decodeSource(src: PidSource, msgs: List<Elm327Parser.IsoMessage>): Double? {
         val header = src.header ?: "7DF"
         // 기능 브로드캐스트(7DF) 응답은 여러 ECU가 답할 수 있으므로 엔진 ECU(7E8)를 우선 사용
+        // (v1.4.1: min/max 범위 검사는 PidConfig.decodePayload 안에서 null 을 돌려주므로,
+        //  여기서 null 이면 pollOnce 가 sources 순서대로 다음 소스(예: motorTemp 21 01 폴백)를 시도한다)
         var fallback: Double? = null
         for (m in msgs) {
             if (!Elm327Parser.matchesHeader(header, m.ecu)) continue

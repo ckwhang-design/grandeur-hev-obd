@@ -17,6 +17,8 @@ import java.util.Locale
  *  - 값 = ((raw >> shift) & mask) * scale + bias   (mask = -1 이면 마스크 없음)
  *  - nullWhenZero = true 이면 그 자리의 raw 값이 0x00 일 때 -40 같은 가짜 값 대신
  *    미수신(--)으로 처리한다 (예: 미션오일온도 자리 0x00).
+ *  - min / max (v1.4.1, 선택): 계산된 값이 이 범위를 벗어나면 그 소스는 실패(null)로 보고
+ *    다음 소스로 폴백한다 (예: 모터온도 7E3 21 02 의 -40..180 °C 범위 검사).
  */
 data class PidSource(
     val type: String,
@@ -31,7 +33,9 @@ data class PidSource(
     val shift: Int,
     val mask: Int,
     val nullWhenZero: Boolean,
-    val map: Map<Int, String>
+    val map: Map<Int, String>,
+    val minValue: Double = -Double.MAX_VALUE,
+    val maxValue: Double = Double.MAX_VALUE
 )
 
 data class MetricDef(
@@ -131,7 +135,9 @@ data class PidConfig(
                                 shift = s.optInt("shift", 0),
                                 mask = s.optInt("mask", -1),
                                 nullWhenZero = s.optBoolean("nullWhenZero", false),
-                                map = map
+                                map = map,
+                                minValue = s.optDouble("min", -Double.MAX_VALUE),
+                                maxValue = s.optDouble("max", Double.MAX_VALUE)
                             )
                         )
                     }
@@ -176,6 +182,8 @@ data class PidConfig(
             }
             v = v * src.scale + src.bias
             if (v.isNaN() || v.isInfinite()) return null
+            // v1.4.1: min/max 범위 밖이면 이상치로 보고 null → 다음 소스(폴백)로 넘어간다
+            if (v < src.minValue || v > src.maxValue) return null
             return v
         }
 
