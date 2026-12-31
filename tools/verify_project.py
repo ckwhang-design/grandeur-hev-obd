@@ -382,6 +382,24 @@ if _volt_setup:
     ok(_ticks == [240, 255, 270, 285, 300], f"전압 게이지 주 눈금이 240·255·270·285·300 이 아님: {_ticks}")
 else:
     ok(False, "MainActivity 에서 gaugeVoltage.setup(...) 호출을 찾지 못함")
+# v1.4.8: 배터리팩 전류 게이지 범위 -170 ~ +170 A (정중앙 0 A 완전 대칭, 주 눈금 -170·-85·0·85·170)
+ok('gaugeCurrent.setup("배터리팩 전류", "A", -170.0, 170.0, 1, 1)' in main_kt,
+   "MainActivity 에 gaugeCurrent.setup(\"배터리팩 전류\", \"A\", -170.0, 170.0, 1, 1) 없음")
+ok("-140.0, 180.0" not in main_kt, "MainActivity 에 구 전류 게이지 범위(-140~180)가 남아 있음")
+_cur_setup = re.search(r'gaugeCurrent\.setup\("배터리팩 전류", "A", (-?[0-9.]+), (-?[0-9.]+), ([0-9]+), ([0-9]+)\)', main_kt)
+if _cur_setup:
+    _cmin, _cmax = float(_cur_setup.group(1)), float(_cur_setup.group(2))
+    ok(_cmin == -170.0 and _cmax == 170.0, f"전류 게이지 범위가 -170..170 이 아님: {_cmin}..{_cmax}")
+    ok(_cmin == -_cmax, f"전류 게이지가 0 A 기준 대칭이 아님: {_cmin}..{_cmax}")
+    _cstep = (_cmax - _cmin) / 4.0
+    _cticks = [int(round(_cmin + _cstep * k)) for k in range(5)]
+    ok(_cticks == [-170, -85, 0, 85, 170], f"전류 게이지 주 눈금이 -170·-85·0·85·170 이 아님: {_cticks}")
+else:
+    ok(False, "MainActivity 에서 gaugeCurrent.setup(...) 호출을 찾지 못함")
+# GaugeView 는 최소~최대를 4등분해 주 눈금 5개를 그리고 정중앙(50%)이 0 A 가 되어야 한다
+gauge_kt = read(os.path.join(JAVA_DIR, "GaugeView.kt"))
+ok("for (k in 0..4)" in gauge_kt and "val f = k / 4f" in gauge_kt,
+   "GaugeView 에 4등분 주 눈금(0..4) 루프가 없음")
 
 # ------------------------------------------------------------------ 앱 빌드 설정 / 버전 호환
 app_gradle = read(os.path.join(ROOT, "app", "build.gradle.kts"))
@@ -392,8 +410,8 @@ ok("compileSdk = 34" in app_gradle, "compileSdk 34 아님")
 ok("minSdk = 23" in app_gradle, "minSdk 23 아님")
 ok("targetSdk = 34" in app_gradle, "targetSdk 34 아님")
 ok('jvmTarget = "17"' in app_gradle and "VERSION_17" in app_gradle, "Java/Kotlin 17 타깃 아님")
-ok("versionCode = 13" in app_gradle, "versionCode 13 아님")
-ok('versionName = "1.4.7"' in app_gradle, "versionName 1.4.7 아님")
+ok("versionCode = 14" in app_gradle, "versionCode 14 아님")
+ok('versionName = "1.4.8"' in app_gradle, "versionName 1.4.8 아님")
 ok('id("com.android.application") version "8.5.2"' in root_gradle, "AGP 8.5.2 아님")
 ok('id("org.jetbrains.kotlin.android") version "1.9.24"' in root_gradle, "Kotlin 1.9.24 아님")
 ok('include(":app")' in settings and 'rootProject.name = "grandeur-hev-obd"' in settings, "settings.gradle.kts 내용 오류")
