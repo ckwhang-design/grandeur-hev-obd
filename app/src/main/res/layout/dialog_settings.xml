@@ -138,7 +138,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="화면 밝기: 90%"
+            android:text="화면 밝기: 60% (기본 60% 고정)"
             android:textColor="@color/white"
             android:textSize="15sp" />
 

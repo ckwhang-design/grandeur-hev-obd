@@ -41,6 +41,9 @@ class MainActivity : Activity() {
         const val PREFS = "grandeur_obd"
         const val KEY_POWER_AUTO = "power_auto"
 
+        /** v1.4.2: 앱 실행 중 화면 밝기는 60% 고정 (창 단위 설정이라 앱을 벗어나면 시스템 밝기로 자동 복귀). */
+        const val FIXED_BRIGHTNESS = 0.6f
+
         @Volatile
         private var instance: MainActivity? = null
 
@@ -75,7 +78,7 @@ class MainActivity : Activity() {
     private var overrideJson: String = ""
     private var fuelTankL: Double = 65.0
     private var textScaleValue: Float = 1f
-    private var brightnessValue: Float = 0.9f
+    private var brightnessValue: Float = FIXED_BRIGHTNESS
 
     private val uiHandler = Handler(Looper.getMainLooper())
 
@@ -120,12 +123,13 @@ class MainActivity : Activity() {
             config.fuelTankLiters
         }
         textScaleValue = prefs.getFloat("text_scale", 1.0f)
-        brightnessValue = prefs.getFloat("brightness", 0.9f)
+        // v1.4.2: 앱 실행 중 화면 밝기 60% 고정 — 이전 판의 저장값(prefs "brightness")은 사용하지 않는다.
+        brightnessValue = FIXED_BRIGHTNESS
 
         bindViews()
         setupLabels()
         applyTextScale()
-        applyBrightness(brightnessValue)
+        applyFixedBrightness()
 
         val mgr = ObdManager(this, { config }, managerListener)
         manager = mgr
@@ -225,6 +229,24 @@ class MainActivity : Activity() {
         val lp = window.attributes
         lp.screenBrightness = b.coerceIn(0.05f, 1f)
         window.attributes = lp
+    }
+
+    /**
+     * v1.4.2: 앱 실행 중 화면 밝기 60% 고정 (눈부심 방지).
+     * window.attributes.screenBrightness 는 이 창에만 적용되는 값이라 앱을 벗어나거나 종료하면
+     * 시스템 기본 밝기로 자동 복귀한다 (Settings.System 은 건드리지 않음).
+     */
+    private fun applyFixedBrightness() {
+        brightnessValue = FIXED_BRIGHTNESS
+        val lp = window.attributes
+        lp.screenBrightness = FIXED_BRIGHTNESS
+        window.attributes = lp
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // v1.4.2: 다른 앱을 다녀와도 화면 밝기 60% 고정 유지
+        applyFixedBrightness()
     }
 
     private fun enterImmersive() {
@@ -388,12 +410,12 @@ class MainActivity : Activity() {
 
         val brightPercent = (brightnessValue * 100f).toInt().coerceIn(10, 100)
         sbBright.progress = brightPercent - 10
-        tvBrightLabel.text = "화면 밝기: ${brightPercent}%"
+        tvBrightLabel.text = "화면 밝기: ${brightPercent}% (기본 60% 고정)"
         sbBright.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                // v1.4.2: 기본 60% 고정. 설정에서 조절한 값은 임시로만 적용되고 저장하지 않는다 (복귀 시 60%).
                 brightnessValue = (10 + progress) / 100f
-                tvBrightLabel.text = "화면 밝기: ${10 + progress}%"
-                prefs.edit().putFloat("brightness", brightnessValue).apply()
+                tvBrightLabel.text = "화면 밝기: ${10 + progress}% (임시 조절 · 복귀 시 60%)"
                 applyBrightness(brightnessValue)
             }
 

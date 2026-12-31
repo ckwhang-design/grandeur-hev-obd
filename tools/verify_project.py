@@ -302,11 +302,19 @@ ok("PowerBoxView" not in main_kt and "boxAvailPower" not in main_kt, "MainActivi
 ok("PowerBoxView" not in read(os.path.join(RES_DIR, "layout", "activity_main.xml")), "activity_main.xml 에 구 PowerBoxView 가 남아 있음")
 ok("setPowers" not in main_kt, "MainActivity 에 구 setPowers 호출이 남아 있음")
 ok("decodeGear" in read(os.path.join(JAVA_DIR, "ObdManager.kt")), "ObdManager 에 decodeGear 사용 없음")
-# v1.4.1: 모터온도 1순위 7E3 21 02(p[15] s8, -40..180 범위 검사) + 2순위 폴백. 범위 검사는 PidConfig.decodePayload 에서 null 처리
+# v1.4.1/v1.4.2: 모터온도 1순위 7E3 21 02 + 폴백. 범위 검사는 PidConfig.decodePayload 에서 null 처리
 pid_cfg_kt = read(os.path.join(JAVA_DIR, "PidConfig.kt"))
 ok("minValue" in pid_cfg_kt and "maxValue" in pid_cfg_kt, "PidConfig 에 min/max 범위 검사 없음")
 ok("v < src.minValue || v > src.maxValue" in pid_cfg_kt, "PidConfig.decodePayload 에 범위 밖 null 처리 없음")
 ok("ACCESS_FINE_LOCATION" in main_kt, "위치 권한 요청 코드 없음")
+# v1.4.2: 앱 실행 중 화면 밝기 60% 고정 (onCreate · onResume 에서 window screenBrightness = 0.6f)
+ok("FIXED_BRIGHTNESS = 0.6f" in main_kt, "MainActivity 에 FIXED_BRIGHTNESS = 0.6f 없음")
+ok("lp.screenBrightness = FIXED_BRIGHTNESS" in main_kt, "MainActivity 에서 screenBrightness = 0.6f 를 설정하지 않음")
+ok("override fun onResume()" in main_kt and "applyFixedBrightness()" in main_kt, "MainActivity onResume 에서 밝기 60% 고정 유지 없음")
+ok('getFloat("brightness"' not in main_kt, "MainActivity 에 구 밝기 0.9f 저장값 읽기가 남아 있음")
+ok("brightnessValue: Float = 0.9f" not in main_kt, "MainActivity 밝기 기본값이 0.9f 로 남아 있음")
+ok('putFloat("brightness"' not in main_kt, "MainActivity 에 구 밝기 prefs 저장이 남아 있음")
+ok("화면 밝기: 60%" in read(os.path.join(RES_DIR, "layout", "dialog_settings.xml")), "dialog_settings.xml 밝기 기본 문구가 60% 가 아님")
 
 # ------------------------------------------------------------------ 앱 빌드 설정 / 버전 호환
 app_gradle = read(os.path.join(ROOT, "app", "build.gradle.kts"))
@@ -317,8 +325,8 @@ ok("compileSdk = 34" in app_gradle, "compileSdk 34 아님")
 ok("minSdk = 23" in app_gradle, "minSdk 23 아님")
 ok("targetSdk = 34" in app_gradle, "targetSdk 34 아님")
 ok('jvmTarget = "17"' in app_gradle and "VERSION_17" in app_gradle, "Java/Kotlin 17 타깃 아님")
-ok("versionCode = 7" in app_gradle, "versionCode 7 아님")
-ok('versionName = "1.4.1"' in app_gradle, "versionName 1.4.1 아님")
+ok("versionCode = 8" in app_gradle, "versionCode 8 아님")
+ok('versionName = "1.4.2"' in app_gradle, "versionName 1.4.2 아님")
 ok('id("com.android.application") version "8.5.2"' in root_gradle, "AGP 8.5.2 아님")
 ok('id("org.jetbrains.kotlin.android") version "1.9.24"' in root_gradle, "Kotlin 1.9.24 아님")
 ok('include(":app")' in settings and 'rootProject.name = "grandeur-hev-obd"' in settings, "settings.gradle.kts 내용 오류")
@@ -366,21 +374,23 @@ for m in cfg.get("metrics", []):
             ok(s.get("service") and s.get("cmd"), f"metric {m.get('id')} service/cmd 누락")
             ok(s.get("header") in (None, "7DF", "7E0", "7E1", "7E2", "7E3", "7E4"), f"metric {m.get('id')} header {s.get('header')}")
 
-# v1.4.1: diagnostics = 기존 34개 + 7E3/7E2 프로브 6개 = 40개
+# v1.4.2: diagnostics = 41개 (중복 7E2|21 01 제거 후 7DF 01 05 · 01 46 추가), 중복 없음
 _diag = cfg.get("diagnostics", [])
-ok(len(_diag) == 40, f"diagnostics 개수가 40개가 아님: {len(_diag)}")
-for probe in ("7E3|21 02", "7E3|21 03", "7E3|22 E0 01", "7E3|22 E0 03", "7E2|21 01", "7E2|21 02"):
+ok(len(_diag) == 41, f"diagnostics 개수가 41개가 아님: {len(_diag)}")
+ok(len(set(_diag)) == len(_diag), f"diagnostics 에 중복 항목이 있음: {[d for d in _diag if _diag.count(d) > 1]}")
+ok(_diag.count("7E2|21 01") == 1 and _diag.index("7E2|21 01") == 19, "7E2|21 01 이 20번째 한 곳에만 있지 않음")
+for probe in ("7E3|21 02", "7E3|21 03", "7E3|22 E0 01", "7E3|22 E0 03", "7E2|21 02", "7DF|01 05", "7DF|01 46"):
     ok(probe in _diag, f"diagnostics 에 '{probe}' 없음")
-ok(_diag[-6:] == ["7E3|21 02", "7E3|21 03", "7E3|22 E0 01", "7E3|22 E0 03", "7E2|21 01", "7E2|21 02"],
-   f"diagnostics 끝 6개가 새 프로브가 아님: {_diag[-6:]}")
+ok(_diag[-2:] == ["7DF|01 05", "7DF|01 46"], f"diagnostics 끝 2개가 냉각수/외기온 프로브가 아님: {_diag[-2:]}")
+ok(_diag[-5:-2] == ["7E3|22 E0 01", "7E3|22 E0 03", "7E2|21 02"], f"diagnostics 끝부분 순서가 다름: {_diag[-5:-2]}")
 _mt = next((m.get("sources", []) for m in cfg.get("metrics", []) if m.get("id") == "motorTemp"), [])
 ok(len(_mt) == 2, f"motorTemp 소스가 2개(1순위+폴백)가 아님: {len(_mt)}")
 if len(_mt) == 2:
     _p1, _p2 = _mt
     ok((_p1.get("header"), _p1.get("cmd"), _p1.get("service"), _p1.get("respPid"), _p1.get("offset"), _p1.get("decoder")) ==
-       ("7E3", "21 02", "61", "02", 15, "s8"), f"motorTemp 1순위 소스 불일치: {_p1}")
-    ok(float(_p1.get("scale", 1.0)) == 1.0 and float(_p1.get("bias", 0.0)) == 0.0, "motorTemp 1순위 scale/bias 불일치")
-    ok(_p1.get("min") == -40 and _p1.get("max") == 180, f"motorTemp 1순위 min/max 불일치: {_p1.get('min')}..{_p1.get('max')}")
+       ("7E3", "21 02", "61", "02", 12, "u8"), f"motorTemp 1순위 소스 불일치: {_p1}")
+    ok(float(_p1.get("scale", 1.0)) == 2.0 and float(_p1.get("bias", 0.0)) == 0.0, "motorTemp 1순위 scale(2.0)/bias(0.0) 불일치")
+    ok(_p1.get("min") == -40 and _p1.get("max") == 200, f"motorTemp 1순위 min/max 불일치: {_p1.get('min')}..{_p1.get('max')}")
     ok((_p2.get("header"), _p2.get("cmd"), _p2.get("service"), _p2.get("respPid"), _p2.get("offset"), _p2.get("decoder")) ==
        ("7E3", "21 01", "61", "01", 8, "u8"), f"motorTemp 폴백 소스 불일치: {_p2}")
     ok(float(_p2.get("bias", 0.0)) == -40, "motorTemp 폴백 bias -40 아님")

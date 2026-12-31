@@ -376,6 +376,19 @@ RAW_7E3_2101_1126 = "\r".join([
     "7EB2200F4063F044B36",
 ]) + "\r\r>"
 
+# v1.4.2: 2026-12-31 12:38 실차 스캔의 7E3 | 21 02 응답 (59바이트, 16진 2프레임째 "7EB210000000000001B" 는 PCI 21 + 데이터 00..1B)
+RAW_7E3_2102_1238 = "\r".join([
+    "7EB103B6102FFFFFF0F",
+    "7EB210000000000001B",
+    "7EB2200170CFEFFFEFF",
+    "7EB23F0090500000000",
+    "7EB24D504CDABC2CD02",
+    "7EB250037FC03002FF2",
+    "7EB2600000000000000",
+    "7EB2700000000000000",
+    "7EB280000F80C000000",
+]) + "\r\r>"
+
 
 def decode_gear(pt20, pt21):
     """Elm327Parser.decodeGear 의 파이썬 포팅 (v1.3.1 실차 확정 매핑)."""
@@ -529,9 +542,9 @@ def t_v14_motor_temp_pm8_variable():
 
 
 def motor_temp_2102_raw(value_byte, extra=""):
-    """7E3 | 21 02 합성 응답: payload = '61 02' + p(24바이트), p[15] = signed int8 °C 직결."""
-    data = bytearray(24)
-    data[15] = int(value_byte) & 0xFF
+    """7E3 | 21 02 합성 응답: payload = '61 02' + p(57바이트), p[12] = u8 × 2.0 °C (v1.4.2)."""
+    data = bytearray(57)
+    data[12] = int(value_byte) & 0xFF
     payload = bytes.fromhex("61 02") + bytes(data)
     raw = "\r".join(iso_tp_frames("7EB", payload))
     if extra:
@@ -540,35 +553,38 @@ def motor_temp_2102_raw(value_byte, extra=""):
 
 
 @test
-def t_v141_motor_temp_2102_signed_and_fallback():
-    # v1.4.1: 모터온도 1순위 = 7E3 | 21 02 응답 p[15] signed int8 (scale 1.0, bias 0.0, °C 직결)
+def t_v142_motor_temp_2102_p12_u8_x2_and_fallback():
+    # v1.4.2: 모터온도 1순위 = 7E3 | 21 02 응답 p[12] u8 × 2.0 + 0.0 (p = 61 02 뒤 데이터)
     srcs = METRICS["motorTemp"]["sources"]
     assert len(srcs) == 2, len(srcs)
     p1 = srcs[0]
     assert (p1["header"], p1["cmd"], p1["service"], p1["respPid"], p1["offset"], p1["decoder"]) == \
-        ("7E3", "21 02", "61", "02", 15, "s8"), p1
-    assert float(p1.get("scale", 1.0)) == 1.0 and float(p1.get("bias", 0.0)) == 0.0
-    assert p1.get("min") == -40 and p1.get("max") == 180
+        ("7E3", "21 02", "61", "02", 12, "u8"), p1
+    assert float(p1.get("scale", 1.0)) == 2.0 and float(p1.get("bias", 0.0)) == 0.0
+    assert p1.get("min") == -40 and p1.get("max") == 200
     # 2순위 폴백 = 기존 7E3 21 01 pm[8]-40
     p2 = srcs[1]
     assert (p2["header"], p2["cmd"], p2["service"], p2["respPid"], p2["offset"], p2["decoder"], p2["bias"]) == \
         ("7E3", "21 01", "61", "01", 8, "u8", -40), p2
 
-    # 정상 응답: 양수(60, 0, 100°C)·경계(-40°C) 그대로 °C 로 읽힌다 (bias 없음)
-    assert parse(motor_temp_2102_raw(0x3C), "7E3")[0][0] == 0x7EB
-    approx(metric_value("motorTemp", motor_temp_2102_raw(0x3C), "7E3"), 60.0, 1e-9)
-    approx(metric_value("motorTemp", motor_temp_2102_raw(0x00), "7E3"), 0.0, 1e-9)
-    approx(metric_value("motorTemp", motor_temp_2102_raw(0x64), "7E3"), 100.0, 1e-9)
-    approx(metric_value("motorTemp", motor_temp_2102_raw(0x7F), "7E3"), 127.0, 1e-9)
-    approx(metric_value("motorTemp", motor_temp_2102_raw(0xD8), "7E3"), -40.0, 1e-9)
-    # 음수 signed int8: 0xF6=-10, 0xFE=-2
-    assert decode_payload(p1, bytes.fromhex("61 02") + bytes(15) + bytes([0xF6]) + bytes(8)) == -10.0
-    approx(metric_value("motorTemp", motor_temp_2102_raw(0xF6), "7E3"), -10.0, 1e-9)
-    approx(metric_value("motorTemp", motor_temp_2102_raw(0xFE), "7E3"), -2.0, 1e-9)
+    # 12:38 실차 프레임: p[12]=0x17(23) → 23 × 2 = 46.0 °C, p[13]=0x0C(12) 는 MCU(인버터) 온도 후보
+    msgs = parse(RAW_7E3_2102_1238, "7E3")
+    assert len(msgs) == 1 and msgs[0][0] == 0x7EB and len(msgs[0][1]) == 59
+    payload = msgs[0][1]
+    assert payload[:2] == bytes.fromhex("61 02")
+    assert payload[2 + 12] == 0x17 and payload[2 + 13] == 0x0C
+    approx(metric_value("motorTemp", RAW_7E3_2102_1238, "7E3"), 46.0, 1e-9)
+    # v1.4.1 이 읽던 p[15]=0xFF 는 s8 -1 → 화면 "-1.0 °C" 오독의 원인 (기록)
+    assert int.from_bytes(payload[2 + 15:2 + 16], "big", signed=True) == -1
 
-    # 이상치(범위 -40..180 밖): 0xC0=-64 → 1순위 거부. 폴백 응답이 없으면 값 없음(None)
+    # 합성: u8 × 2 → 0x00=0.0, 0x17=46.0, 0x64(100)=200.0(상한 경계)
+    approx(metric_value("motorTemp", motor_temp_2102_raw(0x00), "7E3"), 0.0, 1e-9)
+    approx(metric_value("motorTemp", motor_temp_2102_raw(0x17), "7E3"), 46.0, 1e-9)
+    approx(metric_value("motorTemp", motor_temp_2102_raw(0x64), "7E3"), 200.0, 1e-9)
+    # 128 이상(0x80→256 °C)은 max 200 밖이라 거부 → 폴백 없으면 None
+    assert decode_payload(p1, bytes.fromhex("61 02") + bytes(12) + bytes([0x80]) + bytes(44)) is None
+    assert metric_value("motorTemp", motor_temp_2102_raw(0x80), "7E3") is None
     assert metric_value("motorTemp", motor_temp_2102_raw(0xC0), "7E3") is None
-    assert metric_value("motorTemp", motor_temp_2102_raw(0x80), "7E3") is None   # -128
     # 폴백: 범위 밖 21 02 + 21 01(pm[8]=0x64 → 60.0) 이 함께 있으면 21 01 값 60.0 을 쓴다
     fb1214 = RAW_7E3_2101_1214.replace("\r\r>", "")
     approx(metric_value("motorTemp", motor_temp_2102_raw(0xC0, fb1214), "7E3"), 60.0, 1e-9)
@@ -577,28 +593,43 @@ def t_v141_motor_temp_2102_signed_and_fallback():
     approx(metric_value("motorTemp", "7EB 03 7F 21 12\r" + fb1214 + "\r>", "7E3"), 60.0, 1e-9)
     assert metric_value("motorTemp", "NO DATA\r\r>", "7E3") is None
     assert metric_value("motorTemp", "7EB 03 7F 21 12\r>", "7E3") is None
-    # 파싱 실패: p[15] 까지 없는 짧은 21 02 응답 → None → 폴백 없으면 None
-    assert metric_value("motorTemp", "7EB 08 61 02 00 00 00 00 00 00 00\r>", "7E3") is None
+    # 파싱 실패: p[12] 까지 없는 짧은 21 02 응답 → None → 폴백 없으면 None
     short_2102 = "\r".join(iso_tp_frames("7EB", bytes.fromhex("61 02") + bytes(10))) + "\r>"
     assert metric_value("motorTemp", short_2102, "7E3") is None
     # 1순위 응답이 정상이면 21 01 응답이 함께 있어도 1순위 값이 우선
-    both = motor_temp_2102_raw(0x3C, fb1214)
-    approx(metric_value("motorTemp", both, "7E3"), 60.0, 1e-9)  # 1순위도 60.0
-    both2 = motor_temp_2102_raw(0x2A, fb1214)  # 42.0 vs 폴백 60.0
-    approx(metric_value("motorTemp", both2, "7E3"), 42.0, 1e-9)
+    both = motor_temp_2102_raw(0x17, fb1214)  # 46.0 vs 폴백 60.0
+    approx(metric_value("motorTemp", both, "7E3"), 46.0, 1e-9)
 
 
 @test
-def t_v141_diagnostics_40_probes():
-    # v1.4.1: RAW 진단 스캔 목록 = 기존 34개 그대로 + 새 프로브 6개(끝에 추가) = 40개
+def t_v142_diagnostics_41_probes():
+    # v1.4.2: 중복이던 마지막 7E2|21 01 제거(20번째에 이미 존재) 후 7DF|01 05(냉각수온)·7DF|01 46(외기온) 추가 = 41개
     diag = CFG["diagnostics"]
-    assert len(diag) == 40, len(diag)
-    assert diag[-6:] == ["7E3|21 02", "7E3|21 03", "7E3|22 E0 01", "7E3|22 E0 03", "7E2|21 01", "7E2|21 02"], diag[-6:]
-    # 기존 34개(앞부분)는 그대로 유지
-    assert diag[0] == "AT I" and diag[2] == "AT DP" and diag[33] == "7E4|22 E0 02"
-    assert len(diag[:34]) == 34 and len(set(diag[:34])) == 34
-    for must in ("7E3|21 02", "7E3|21 03", "7E3|22 E0 01", "7E3|22 E0 03", "7E2|21 01", "7E2|21 02"):
+    assert len(diag) == 41, len(diag)
+    assert len(set(diag)) == 41, [d for d in set(diag) if diag.count(d) > 1]
+    assert diag.count("7E2|21 01") == 1, diag.count("7E2|21 01")
+    assert diag.index("7E2|21 01") == 19, diag.index("7E2|21 01")   # 20번째(0-based 19)에 한 번만
+    assert diag[-5:] == ["7E3|22 E0 01", "7E3|22 E0 03", "7E2|21 02", "7DF|01 05", "7DF|01 46"], diag[-5:]
+    assert diag[-2:] == ["7DF|01 05", "7DF|01 46"], diag[-2:]
+    # 7E3/7E2 프로브(21 02·21 03·22 E0 01·22 E0 03·7E2 21 02)는 그대로 유지된다
+    for must in ("7E3|21 02", "7E3|21 03", "7E3|22 E0 01", "7E3|22 E0 03", "7E2|21 02"):
         assert must in diag, must
+    # 기존 앞부분(0..33)은 그대로
+    assert diag[0] == "AT I" and diag[2] == "AT DP" and diag[33] == "7E4|22 E0 02"
+
+
+@test
+def t_v142_coolant_probe_matches_metric():
+    # 7DF|01 05(냉각수온) 는 이미 coolantTemp 소스와 같은 명령이다 (41개 목록에 한 번만 들어간다)
+    ct = METRICS["coolantTemp"]["sources"][0]
+    assert (ct["header"], ct["cmd"], ct["service"], ct["respPid"], ct["offset"], ct["decoder"], ct["bias"]) == \
+        ("7DF", "01 05", "41", "05", 0, "u8", -40), ct
+    assert CFG["diagnostics"].count("7DF|01 05") == 1
+    approx(metric_value("coolantTemp", "7E8 03 41 05 7B\r>", "7DF"), 83.0, 1e-9)
+    # 외기온 7DF|01 46 은 표준 PID(41 46 + A - 40) 지만 화면 항목은 없다 → 스캔 목록에만 1회 추가
+    assert CFG["diagnostics"].count("7DF|01 46") == 1
+    assert all(m["id"] != "ambientTemp" for m in CFG["metrics"])
+
 
 
 @test
@@ -884,8 +915,8 @@ def t_config_sanity():
     pv2 = METRICS["packVoltage"]["sources"][1]
     assert (pv2["header"], pv2["cmd"], pv2["offset"], pv2["decoder"], pv2["scale"]) == ("7E4", "01 9A", 2, "u16be", 0.015625)
     mt = METRICS["motorTemp"]["sources"][0]
-    assert (mt["header"], mt["cmd"], mt["offset"], mt["decoder"], mt["scale"], mt["bias"]) == ("7E3", "21 02", 15, "s8", 1.0, 0.0)
-    assert (mt["min"], mt["max"]) == (-40, 180)
+    assert (mt["header"], mt["cmd"], mt["offset"], mt["decoder"], mt["scale"], mt["bias"]) == ("7E3", "21 02", 12, "u8", 2.0, 0.0)
+    assert (mt["min"], mt["max"]) == (-40, 200)
     mf = METRICS["motorTemp"]["sources"][1]
     assert (mf["header"], mf["cmd"], mf["offset"], mf["decoder"], mf["bias"]) == ("7E3", "21 01", 8, "u8", -40)
     soc = METRICS["socPct"]["sources"][0]
