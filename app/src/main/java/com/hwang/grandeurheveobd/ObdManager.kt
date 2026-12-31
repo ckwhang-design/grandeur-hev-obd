@@ -370,6 +370,9 @@ class ObdManager(
         val cfg = configProvider()
         val values = HashMap<String, Double>()
         val now = System.currentTimeMillis()
+        // 한 폴링 주기에서 같은 (헤더|명령) 응답은 1회만 조회해 여러 항목이 나눠 쓴다.
+        // v1.2: packCurrent · packVoltage · availChargeKw · availDischargeKw 는 모두 `7E4 | 21 01` 한 응답에서 나온다
+        //       → 가용전력 박스 추가로 늘어나는 통신은 0회.
         val respCache = HashMap<String, List<Elm327Parser.IsoMessage>>()
         var gearSelectorText: String? = null
         var gearNumberValue: Int? = null

@@ -328,9 +328,47 @@ def t_real_7E4_2101_bms_current_voltage():
     assert payload[2 + 12:2 + 14] == bytes.fromhex("0A 4E")
     approx(metric_value("packCurrent", RAW_7E4_2101, "7E4"), 2.5, 1e-9)
     approx(metric_value("packVoltage", RAW_7E4_2101, "7E4"), 263.8, 1e-9)
+    # v1.2: 같은 7E4 21 01 응답의 p[5:7]=0x1194(4500)/100=45.0 kW, p[7:9]=0x15E0(5600)/100=56.0 kW
+    assert payload[2 + 4] == 0x62
+    assert payload[2 + 5:2 + 7] == bytes.fromhex("11 94")
+    assert payload[2 + 7:2 + 9] == bytes.fromhex("15 E0")
+    approx(metric_value("availChargeKw", RAW_7E4_2101, "7E4"), 45.0, 1e-9)
+    approx(metric_value("availDischargeKw", RAW_7E4_2101, "7E4"), 56.0, 1e-9)
     # v1.0 오독 원인: BMS p[51:53]=0x0107(263)을 motorRpm으로 읽음(화면 267).
     # v1.1에서 motorRpm은 7E3 21 01만 사용 → 7E4 응답으로는 값이 나오면 안 된다.
     assert metric_value("motorRpm", RAW_7E4_2101, "7E4") is None
+
+
+@test
+def t_v12_avail_power_no_extra_communication():
+    # v1.2: 가용전력 2항목은 전류·전압과 같은 7E4 | 21 01 응답에서 추가 통신 0회로 읽는다
+    keys = set()
+    for mid in ("packCurrent", "packVoltage", "availChargeKw", "availDischargeKw"):
+        for src in METRICS[mid]["sources"]:
+            keys.add((src["header"], src["cmd"]))
+    assert ("7E4", "21 01") in keys
+    for mid in ("availChargeKw", "availDischargeKw"):
+        assert len(METRICS[mid]["sources"]) == 1
+        s = METRICS[mid]["sources"][0]
+        assert (s["header"], s["cmd"], s["service"], s["respPid"], s["decoder"], s["scale"]) == \
+            ("7E4", "21 01", "61", "01", "u16be", 0.01), s
+    assert METRICS["availChargeKw"]["sources"][0]["offset"] == 5
+    assert METRICS["availDischargeKw"]["sources"][0]["offset"] == 7
+    # 7E4 01 9A 에는 가용전력 자리가 없다 → 이 응답만으로는 값이 나오면 안 된다
+    assert metric_value("availChargeKw", RAW_7E4_019A, "7E4") is None
+    assert metric_value("availDischargeKw", RAW_7E4_019A, "7E4") is None
+    # 미지원/오류 응답, 짧은 응답은 None (0 kW 같은 가짜 값 금지)
+    assert metric_value("availChargeKw", "7EC 03 7F 21 11\r>", "7E4") is None
+    assert metric_value("availDischargeKw", "7EC 03 7F 21 11\r>", "7E4") is None
+    assert metric_value("availChargeKw", "7EC 04 61 01 00 FF 11\r>", "7E4") is None
+    # 값이 있으면 0x0000 도 그대로 0.0 kW 로 읽히는지(offset 경계) 확인
+    data = bytearray(40)
+    data[5:7] = bytes.fromhex("0B B8")   # 3000 -> 30.00 kW
+    data[7:9] = bytes.fromhex("10 68")   # 4200 -> 42.00 kW
+    payload = bytes.fromhex("61 01") + bytes(data)
+    raw = "\r".join(iso_tp_frames("7EC", payload)) + "\r>"
+    approx(metric_value("availChargeKw", raw, "7E4"), 30.0, 1e-9)
+    approx(metric_value("availDischargeKw", raw, "7E4"), 42.0, 1e-9)
 
 
 @test
@@ -449,7 +487,7 @@ def t_bounds_check_never_crash():
 def t_config_sanity():
     assert CFG["fuelTankLiters"] == 65
     ids = [m["id"] for m in CFG["metrics"]]
-    expected = ["batteryVoltage", "packCurrent", "packVoltage", "coolantTemp", "motorTemp", "atfTemp",
+    expected = ["batteryVoltage", "packCurrent", "packVoltage", "availChargeKw", "availDischargeKw", "coolantTemp", "motorTemp", "atfTemp",
                 "fuelPercent", "gpsAltitude", "gearSelector", "gearNumber", "motorRpm", "engineRpm", "engineLoad"]
     assert ids == expected, ids
     assert len(CFG["diagnostics"]) >= 26

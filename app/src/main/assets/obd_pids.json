@@ -71,6 +71,26 @@
       ]
     },
     {
+      "id": "availChargeKw",
+      "label": "가용 최대 충전 전력",
+      "unit": "kW",
+      "decimals": 0,
+      "note": "v1.2: 7E4 21 01 응답에서 추가 통신 0회로 읽음. p = 61 01 뒤 데이터. p[5:7] uint16 big-endian ÷100 = 가용 최대 충전 전력. 실차 RAW 0x1194(4500) → 45.00 kW.",
+      "sources": [
+        { "type": "obd", "header": "7E4", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 5, "decoder": "u16be", "scale": 0.01 }
+      ]
+    },
+    {
+      "id": "availDischargeKw",
+      "label": "가용 최대 방전 전력",
+      "unit": "kW",
+      "decimals": 0,
+      "note": "v1.2: 7E4 21 01 응답 p[7:9] uint16 big-endian ÷100 = 가용 최대 방전 전력. 실차 RAW 0x15E0(5600) → 56.00 kW.",
+      "sources": [
+        { "type": "obd", "header": "7E4", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 7, "decoder": "u16be", "scale": 0.01 }
+      ]
+    },
+    {
       "id": "coolantTemp",
       "label": "냉각수온도",
       "unit": "°C",

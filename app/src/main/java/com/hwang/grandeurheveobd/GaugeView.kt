@@ -46,6 +46,17 @@ class GaugeView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
             invalidate()
         }
 
+    /**
+     * v1.2: 최고/최저 피크 글씨 가로 정렬.
+     * 가용전력 박스가 두 게이지 경계선 아래쪽에 걸치므로, 전류 게이지는 LEFT, 전압 게이지는 RIGHT 로
+     * 밀어 박스와 겹치지 않게 한다(기본 CENTER).
+     */
+    var peakAlign: Paint.Align = Paint.Align.CENTER
+        set(v) {
+            field = v
+            invalidate()
+        }
+
     private val density = resources.displayMetrics.density
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -250,18 +261,23 @@ class GaugeView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         }
 
         // 제목 (셀 상단 중앙) — v1.1: 원호/피크 마커 쪽 여유를 위해 v1.0(0.035h)보다 살짝 위로
+        labelPaint.textAlign = Paint.Align.CENTER
         labelPaint.color = Color.WHITE
         val titleSize = fitSize(labelPaint, title, h * 0.085f * textScale, w * 0.92f)
         canvas.drawText(title, cx, h * 0.025f + titleSize, labelPaint)
 
         // 현재값 (게이지 아래 중앙, 큰 노란 숫자)
+        // v1.2: 가용전력 박스가 하단 안쪽 모서리를 덮으므로, 글씨 배율로 값이 커져도 박스 위(0.67h)를
+        // 넘지 않도록 값 폰트를 h*0.22 로 제한한다 (기본 배율 100%에서는 0.185h 그대로 → 변화 없음).
         val valueText = if (value == null) "--" else fmt(value!!, decimals)
-        fitSize(valuePaint, valueText, h * 0.185f * textScale, w * 0.80f)
+        val valueStart = if (peakAlign == Paint.Align.CENTER) h * 0.185f * textScale else min(h * 0.185f * textScale, h * 0.22f)
+        fitSize(valuePaint, valueText, valueStart, w * 0.80f)
         val valueCenterY = h * 0.57f
         val valueBaseline = valueCenterY - (valuePaint.descent() + valuePaint.ascent()) / 2f
         canvas.drawText(valueText, cx, valueBaseline, valuePaint)
 
         // 단위
+        labelPaint.textAlign = Paint.Align.CENTER
         labelPaint.color = Color.WHITE
         if (unit.isNotEmpty()) {
             val unitSize = fitSize(labelPaint, unit, h * 0.062f * textScale, w * 0.5f)
@@ -271,12 +287,22 @@ class GaugeView @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         }
 
         // 피크 기록 (v1.1: 폰트 크기 v1.0의 정확히 1.5배 — 0.060h -> 0.090h, 두 줄 간격 1.20배)
+        // v1.2: peakAlign 이 LEFT/RIGHT 이면 박스 반대쪽으로 붙여 그리므로 최대 폭을 0.58w 로 제한한다
+        // (박스는 전류 게이지 오른쪽 34%, 전압 게이지 왼쪽 34% 를 덮는다 → 겹침 0).
+        labelPaint.textAlign = peakAlign
         labelPaint.color = Color.WHITE
-        val peakSize = fitSize(labelPaint, "최고: -000.0", h * 0.090f * textScale, w * 0.90f)
+        val peakMaxWidth = if (peakAlign == Paint.Align.CENTER) w * 0.90f else w * 0.58f
+        val peakSize = fitSize(labelPaint, "최고: -000.0", h * 0.090f * textScale, peakMaxWidth)
+        val peakX = when (peakAlign) {
+            Paint.Align.LEFT -> w * 0.045f
+            Paint.Align.RIGHT -> w * 0.955f
+            else -> cx
+        }
         val maxText = "최고: " + (peakMax?.let { fmt(it, peakDecimals) } ?: "--")
         val minText = "최저: " + (peakMin?.let { fmt(it, peakDecimals) } ?: "--")
-        canvas.drawText(maxText, cx, h * 0.845f, labelPaint)
-        canvas.drawText(minText, cx, h * 0.845f + peakSize * 1.20f, labelPaint)
+        canvas.drawText(maxText, peakX, h * 0.845f, labelPaint)
+        canvas.drawText(minText, peakX, h * 0.845f + peakSize * 1.20f, labelPaint)
+        labelPaint.textAlign = Paint.Align.CENTER
 
         if (animating) postInvalidateOnAnimation()
     }

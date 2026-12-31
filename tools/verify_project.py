@@ -69,6 +69,7 @@ required_files = [
     "app/src/main/java/com/hwang/grandeurheveobd/ObdManager.kt",
     "app/src/main/java/com/hwang/grandeurheveobd/DemoSource.kt",
     "app/src/main/java/com/hwang/grandeurheveobd/GaugeView.kt",
+    "app/src/main/java/com/hwang/grandeurheveobd/PowerBoxView.kt",
     "app/src/main/java/com/hwang/grandeurheveobd/LineGraphView.kt",
     "app/src/main/java/com/hwang/grandeurheveobd/TileView.kt",
     "app/src/main/java/com/hwang/grandeurheveobd/BigCardView.kt",
@@ -142,7 +143,7 @@ kt_files = []
 for fn in sorted(os.listdir(JAVA_DIR)):
     if fn.endswith(".kt"):
         kt_files.append(os.path.join(JAVA_DIR, fn))
-ok(len(kt_files) == 9, f"Kotlin 파일 수가 예상(9)과 다름: {len(kt_files)}")
+ok(len(kt_files) == 10, f"Kotlin 파일 수가 예상(10)과 다름: {len(kt_files)}")
 
 declared_classes = set()
 for kf in kt_files:

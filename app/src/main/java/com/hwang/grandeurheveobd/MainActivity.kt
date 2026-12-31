@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Paint
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -42,6 +43,7 @@ class MainActivity : Activity() {
     private lateinit var graphVoltage: LineGraphView
     private lateinit var gaugeCurrent: GaugeView
     private lateinit var gaugeVoltage: GaugeView
+    private lateinit var boxAvailPower: PowerBoxView
     private lateinit var tileCoolant: TileView
     private lateinit var tileMotorTemp: TileView
     private lateinit var tileAtfTemp: TileView
@@ -118,6 +120,7 @@ class MainActivity : Activity() {
         graphVoltage = findViewById(R.id.graphVoltage)
         gaugeCurrent = findViewById(R.id.gaugeCurrent)
         gaugeVoltage = findViewById(R.id.gaugeVoltage)
+        boxAvailPower = findViewById(R.id.boxAvailPower)
         tileCoolant = findViewById(R.id.tileCoolant)
         tileMotorTemp = findViewById(R.id.tileMotorTemp)
         tileAtfTemp = findViewById(R.id.tileAtfTemp)
@@ -135,6 +138,10 @@ class MainActivity : Activity() {
         graphVoltage.setValueText("--")
         gaugeCurrent.setup("배터리팩 전류", "A", -140.0, 180.0, 1, 1)
         gaugeVoltage.setup("배터리팩 전압", "V", 245.0, 285.0, 0, 1)
+        // v1.2: 가용전력 박스가 두 게이지 경계선 아래쪽을 덮으므로 피크 글씨를 바깥쪽으로 밀어 겹침을 없앤다
+        gaugeCurrent.peakAlign = Paint.Align.LEFT
+        gaugeVoltage.peakAlign = Paint.Align.RIGHT
+        boxAvailPower.setPowers(null, null)
         tileCoolant.setup("냉각수온도", "°C")
         tileMotorTemp.setup("모터온도", "°C")
         tileAtfTemp.setup("미션오일온도", "°C")
@@ -150,6 +157,7 @@ class MainActivity : Activity() {
         graphVoltage.textScale = textScaleValue
         gaugeCurrent.textScale = textScaleValue
         gaugeVoltage.textScale = textScaleValue
+        boxAvailPower.textScale = textScaleValue
         tileCoolant.textScale = textScaleValue
         tileMotorTemp.textScale = textScaleValue
         tileAtfTemp.textScale = textScaleValue
@@ -251,6 +259,7 @@ class MainActivity : Activity() {
 
         gaugeCurrent.setValue(v["packCurrent"])
         gaugeVoltage.setValue(v["packVoltage"])
+        boxAvailPower.setPowers(v["availChargeKw"], v["availDischargeKw"])
 
         tileCoolant.setValue(fmtOrDash(v["coolantTemp"], 1))
         tileMotorTemp.setValue(fmtOrDash(v["motorTemp"], 1))

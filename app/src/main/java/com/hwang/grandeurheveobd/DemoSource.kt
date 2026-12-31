@@ -19,6 +19,9 @@ object DemoSource {
         v["batteryVoltage"] = 13.3 + 0.9 * sin(s * 0.15) + 0.08 * sin(s * 1.7)
         v["packCurrent"] = 25.0 + 145.0 * sin(s * 0.6)
         v["packVoltage"] = 265.0 + 11.0 * sin(s * 0.23) + 1.5 * sin(s * 1.1)
+        // v1.2: 가용전력(가용 최대 충전/방전 kW) — 실차 BMS 7E4 21 01 기준값 45 / 56 kW 근처에서 가볍게 변동
+        v["availChargeKw"] = 45.0 + 2.5 * sin(s * 0.21)
+        v["availDischargeKw"] = 56.0 + 3.0 * sin(s * 0.17 + 1.1)
         v["coolantTemp"] = 57.0 + 3.0 * sin(s * 0.10)
         v["motorTemp"] = 60.0 + 4.0 * sin(s * 0.13)
         v["atfTemp"] = 49.0 + 3.0 * sin(s * 0.09)
