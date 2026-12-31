@@ -41,8 +41,14 @@ class MainActivity : Activity() {
         const val PREFS = "grandeur_obd"
         const val KEY_POWER_AUTO = "power_auto"
 
-        /** v1.4.2: 앱 실행 중 화면 밝기는 60% 고정 (창 단위 설정이라 앱을 벗어나면 시스템 밝기로 자동 복귀). */
-        const val FIXED_BRIGHTNESS = 0.6f
+        /**
+         * v1.4.5: 앱이 화면 밝기를 강제하지 않는다 — WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE(-1.0f) 이면
+         * 창 밝기 지정이 해제되어 폰 시스템(자동 밝기/조도 센서) 설정을 그대로 따른다.
+         * (v1.4.2 부터의 60% 고정 밝기는 밤에 눈부셔 v1.4.5 에서 폐지)
+         */
+
+        /** v1.4.5: 설정 밝기 슬라이더가 폰 자동 밝기 상태에서 보여 주는 시작 위치(%, 임시 조절 전). */
+        const val BRIGHTNESS_SEEK_DEFAULT = 50
 
         @Volatile
         private var instance: MainActivity? = null
@@ -78,7 +84,7 @@ class MainActivity : Activity() {
     private var overrideJson: String = ""
     private var fuelTankL: Double = 65.0
     private var textScaleValue: Float = 1f
-    private var brightnessValue: Float = FIXED_BRIGHTNESS
+    private var brightnessValue: Float = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 
     private val uiHandler = Handler(Looper.getMainLooper())
 
@@ -123,13 +129,13 @@ class MainActivity : Activity() {
             config.fuelTankLiters
         }
         textScaleValue = prefs.getFloat("text_scale", 1.0f)
-        // v1.4.2: 앱 실행 중 화면 밝기 60% 고정 — 이전 판의 저장값(prefs "brightness")은 사용하지 않는다.
-        brightnessValue = FIXED_BRIGHTNESS
+        // v1.4.5: 앱이 밝기를 강제하지 않고 폰 시스템(자동 밝기) 설정을 따른다 — 이전 판의 저장값(prefs "brightness")은 사용하지 않는다.
+        brightnessValue = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 
         bindViews()
         setupLabels()
         applyTextScale()
-        applyFixedBrightness()
+        applySystemBrightness()
 
         val mgr = ObdManager(this, { config }, managerListener)
         manager = mgr
@@ -232,21 +238,21 @@ class MainActivity : Activity() {
     }
 
     /**
-     * v1.4.2: 앱 실행 중 화면 밝기 60% 고정 (눈부심 방지).
-     * window.attributes.screenBrightness 는 이 창에만 적용되는 값이라 앱을 벗어나거나 종료하면
-     * 시스템 기본 밝기로 자동 복귀한다 (Settings.System 은 건드리지 않음).
+     * v1.4.5: 앱 실행 중 화면 밝기를 강제하지 않고 폰 시스템(자동 밝기/조도 센서) 설정을 그대로 따른다.
+     * window.attributes.screenBrightness = BRIGHTNESS_OVERRIDE_NONE(-1.0f) 이면 창 밝기 지정이 해제되어
+     * 폰의 자동 밝기/수동 밝기 설정을 그대로 따른다 (Settings.System 은 건드리지 않음).
      */
-    private fun applyFixedBrightness() {
-        brightnessValue = FIXED_BRIGHTNESS
+    private fun applySystemBrightness() {
+        brightnessValue = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         val lp = window.attributes
-        lp.screenBrightness = FIXED_BRIGHTNESS
+        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         window.attributes = lp
     }
 
     override fun onResume() {
         super.onResume()
-        // v1.4.2: 다른 앱을 다녀와도 화면 밝기 60% 고정 유지
-        applyFixedBrightness()
+        // v1.4.5: 다른 앱을 다녀와도 폰 시스템(자동 밝기) 설정을 그대로 따른다
+        applySystemBrightness()
     }
 
     private fun enterImmersive() {
@@ -408,14 +414,21 @@ class MainActivity : Activity() {
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
 
-        val brightPercent = (brightnessValue * 100f).toInt().coerceIn(10, 100)
-        sbBright.progress = brightPercent - 10
-        tvBrightLabel.text = "화면 밝기: ${brightPercent}% (기본 60% 고정)"
+        if (brightnessValue < 0f) {
+            // v1.4.5: 기본은 폰 자동/시스템 설정 따름. 슬라이더는 임시 조절용 시작 위치만 보여 주고 적용하지 않는다.
+            sbBright.progress = BRIGHTNESS_SEEK_DEFAULT - 10
+            tvBrightLabel.text = "화면 밝기: 폰 자동/시스템 설정 따름"
+        } else {
+            val brightPercent = (brightnessValue * 100f).toInt().coerceIn(10, 100)
+            sbBright.progress = brightPercent - 10
+            tvBrightLabel.text = "화면 밝기: ${brightPercent}% (임시 조절 · 복귀 시 폰 자동)"
+        }
         sbBright.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                // v1.4.2: 기본 60% 고정. 설정에서 조절한 값은 임시로만 적용되고 저장하지 않는다 (복귀 시 60%).
+                if (!fromUser) return
+                // v1.4.5: 슬라이더로 조절한 값은 임시로만 적용되고 저장하지 않는다 (복귀/재시작 시 폰 시스템 밝기 자동).
                 brightnessValue = (10 + progress) / 100f
-                tvBrightLabel.text = "화면 밝기: ${10 + progress}% (임시 조절 · 복귀 시 60%)"
+                tvBrightLabel.text = "화면 밝기: ${10 + progress}% (임시 조절 · 복귀 시 폰 자동)"
                 applyBrightness(brightnessValue)
             }
 
