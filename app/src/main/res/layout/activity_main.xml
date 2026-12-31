@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/black">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="4dp">
+
+        <!-- 상단: 배터리전압 그래프 | 배터리 팩 전류 게이지 | 배터리 팩 전압 게이지 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="0.42"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="0.28">
+
+                <com.hwang.grandeurheveobd.LineGraphView
+                    android:id="@+id/graphVoltage"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+
+                <com.hwang.grandeurheveobd.TileView
+                    android:id="@+id/tileMiniVoltage"
+                    android:layout_width="96dp"
+                    android:layout_height="80dp"
+                    android:layout_gravity="bottom|end"
+                    android:layout_marginEnd="4dp"
+                    android:layout_marginBottom="4dp" />
+            </FrameLayout>
+
+            <com.hwang.grandeurheveobd.GaugeView
+                android:id="@+id/gaugeCurrent"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="0.36" />
+
+            <com.hwang.grandeurheveobd.GaugeView
+                android:id="@+id/gaugeVoltage"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.36" />
+        </LinearLayout>
+
+        <!-- 하단: 3x2 작은 타일 그리드 | 큰 카드 3개 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="4dp"
+            android:layout_weight="0.58"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="0.335"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal">
+
+                    <com.hwang.grandeurheveobd.TileView
+                        android:id="@+id/tileCoolant"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="3dp"
+                        android:layout_weight="1" />
+
+                    <com.hwang.grandeurheveobd.TileView
+                        android:id="@+id/tileMotorTemp"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="3dp"
+                        android:layout_weight="1" />
+
+                    <com.hwang.grandeurheveobd.TileView
+                        android:id="@+id/tileAtfTemp"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="4dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal">
+
+                    <com.hwang.grandeurheveobd.TileView
+                        android:id="@+id/tileFuel"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="3dp"
+                        android:layout_weight="1" />
+
+                    <com.hwang.grandeurheveobd.TileView
+                        android:id="@+id/tileGps"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="3dp"
+                        android:layout_weight="1" />
+
+                    <com.hwang.grandeurheveobd.TileView
+                        android:id="@+id/tileGear"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="0.665"
+                android:orientation="horizontal">
+
+                <com.hwang.grandeurheveobd.BigCardView
+                    android:id="@+id/cardMotorRpm"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1" />
+
+                <com.hwang.grandeurheveobd.BigCardView
+                    android:id="@+id/cardEngineRpm"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1" />
+
+                <com.hwang.grandeurheveobd.BigCardView
+                    android:id="@+id/cardEngineLoad"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <ImageButton
+        android:id="@+id/btnSettings"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="10dp"
+        android:layout_marginBottom="10dp"
+        android:background="@android:color/transparent"
+        android:contentDescription="@string/settings"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_settings" />
+
+</FrameLayout>

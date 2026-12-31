@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="14dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="obd_pids.json 오버라이드 — 비워두고 [적용]하면 기본 내장값 사용.\n전체 JSON을 붙여넣고 [적용]하면 즉시 반영됩니다. (형식은 README 참고)"
+        android:textColor="#FFB0BEC5"
+        android:textSize="13sp" />
+
+    <EditText
+        android:id="@+id/etPidJson"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="top|start"
+        android:inputType="textMultiLine|textNoSuggestions"
+        android:minLines="8"
+        android:maxLines="12"
+        android:scrollbars="vertical"
+        android:textColor="@color/white"
+        android:textSize="12sp"
+        android:typeface="monospace" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnPidApply"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="적용" />
+
+        <Button
+            android:id="@+id/btnPidBase"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="기본 JSON 불러오기" />
+
+        <Button
+            android:id="@+id/btnPidFile"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="외부파일" />
+
+        <Button
+            android:id="@+id/btnPidClose"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="닫기" />
+    </LinearLayout>
+</LinearLayout>

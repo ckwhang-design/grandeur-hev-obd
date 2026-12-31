@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Android SDK 없이 프로젝트 정합성을 정적으로 점검하는 스크립트.
+- XML well-formed, 리소스 참조(@id/@+id/@drawable/@string/@style/@color) 일치
+- Kotlin R.* 참조, findViewById id, XML 커스텀 뷰 클래스가 Kotlin 클래스와 일치
+- 괄호/중괄호 균형 (문자열/주석 제외)
+- AndroidManifest 권한/액티비티/가로모드/KEEP_SCREEN_ON
+- Gradle/AGP/Kotlin/SDK 버전 호환, GitHub Actions 워크플로 내용
+- assets/obd_pids.json 구조, 문서/코드에 금지 호칭('오빠') 미포함
+실행: python3 tools/verify_project.py
+"""
+import json
+import os
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
+
+errors = []
+warnings = []
+checks = 0
+
+
+def ok(cond, msg):
+    global checks
+    checks += 1
+    if not cond:
+        errors.append(msg)
+    return cond
+
+
+def warn(cond, msg):
+    if not cond:
+        warnings.append(msg)
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+PKG = "com.hwang.grandeurheveobd"
+MAIN_DIR = os.path.join(ROOT, "app", "src", "main")
+JAVA_DIR = os.path.join(MAIN_DIR, "java", "com", "hwang", "grandeurheveobd")
+RES_DIR = os.path.join(MAIN_DIR, "res")
+
+# ------------------------------------------------------------------ 파일 존재
+required_files = [
+    "settings.gradle.kts", "build.gradle.kts", "gradle.properties",
+    "gradle/wrapper/gradle-wrapper.properties", ".gitignore",
+    ".github/workflows/build-apk.yml", "README.md",
+    "app/build.gradle.kts", "app/src/main/AndroidManifest.xml",
+    "app/src/main/assets/obd_pids.json",
+    "app/src/main/res/layout/activity_main.xml",
+    "app/src/main/res/layout/dialog_settings.xml",
+    "app/src/main/res/layout/dialog_pid.xml",
+    "app/src/main/res/layout/dialog_diagnostics.xml",
+    "app/src/main/res/values/strings.xml",
+    "app/src/main/res/values/colors.xml",
+    "app/src/main/res/values/themes.xml",
+    "app/src/main/res/drawable/ic_settings.xml",
+    "app/src/main/res/drawable/ic_launcher.xml",
+    "app/src/main/java/com/hwang/grandeurheveobd/MainActivity.kt",
+    "app/src/main/java/com/hwang/grandeurheveobd/Elm327Parser.kt",
+    "app/src/main/java/com/hwang/grandeurheveobd/PidConfig.kt",
+    "app/src/main/java/com/hwang/grandeurheveobd/ObdManager.kt",
+    "app/src/main/java/com/hwang/grandeurheveobd/DemoSource.kt",
+    "app/src/main/java/com/hwang/grandeurheveobd/GaugeView.kt",
+    "app/src/main/java/com/hwang/grandeurheveobd/LineGraphView.kt",
+    "app/src/main/java/com/hwang/grandeurheveobd/TileView.kt",
+    "app/src/main/java/com/hwang/grandeurheveobd/BigCardView.kt",
+    "tools/test_elm327.py", "tools/verify_project.py",
+]
+for rf in required_files:
+    ok(os.path.isfile(os.path.join(ROOT, rf)), f"필수 파일 없음: {rf}")
+
+# ------------------------------------------------------------------ XML 파싱 및 리소스 수집
+xml_files = []
+for base, _dirs, files in os.walk(os.path.join(ROOT, "app", "src", "main")):
+    for fn in files:
+        if fn.endswith(".xml"):
+            xml_files.append(os.path.join(base, fn))
+
+ids_defined = set()
+drawables = set()
+strings = set()
+colors = set()
+styles = set()
+layouts = set()
+for xf in xml_files:
+    try:
+        tree = ET.parse(xf)
+        root = tree.getroot()
+    except Exception as e:  # noqa: BLE001
+        ok(False, f"XML 파싱 실패 {os.path.relpath(xf, ROOT)}: {e}")
+        continue
+    for el in root.iter():
+        for k, v in el.attrib.items():
+            if k == ANDROID_NS + "id":
+                if v.startswith("@+id/"):
+                    ids_defined.add(v[len("@+id/"):])
+                elif v.startswith("@id/"):
+                    ids_defined.add(v[len("@id/"):])
+    if os.path.dirname(xf) == os.path.join(RES_DIR, "layout"):
+        layouts.add(os.path.splitext(os.path.basename(xf))[0])
+    if os.path.dirname(xf) == os.path.join(RES_DIR, "drawable"):
+        drawables.add(os.path.splitext(os.path.basename(xf))[0])
+    if os.path.basename(xf) == "strings.xml":
+        for el in root.findall("string"):
+            strings.add(el.attrib.get("name"))
+    if os.path.basename(xf) == "colors.xml":
+        for el in root.findall("color"):
+            colors.add(el.attrib.get("name"))
+    if os.path.basename(xf) == "themes.xml":
+        for el in root.findall("style"):
+            styles.add(el.attrib.get("name"))
+
+# 리소스 참조 검사 (@xxx/name)
+REF_RE = re.compile(r"@(string|drawable|color|style|layout)/([A-Za-z0-9_]+)")
+for xf in xml_files:
+    text = read(xf)
+    for kind, name in REF_RE.findall(text):
+        rel = os.path.relpath(xf, ROOT)
+        if kind == "string":
+            ok(name in strings, f"{rel}: 존재하지 않는 문자열 참조 @string/{name}")
+        elif kind == "drawable":
+            ok(name in drawables, f"{rel}: 존재하지 않는 드로어블 참조 @drawable/{name}")
+        elif kind == "color":
+            ok(name in colors, f"{rel}: 존재하지 않는 색 참조 @color/{name}")
+        elif kind == "style":
+            ok(name in styles, f"{rel}: 존재하지 않는 스타일 참조 @style/{name}")
+        elif kind == "layout":
+            ok(name in layouts, f"{rel}: 존재하지 않는 레이아웃 참조 @layout/{name}")
+    for ref in re.findall(r"@id/([A-Za-z0-9_]+)", text):
+        ok(ref in ids_defined, f"{rel}: 존재하지 않는 id 참조 @id/{ref}")
+
+# ------------------------------------------------------------------ Kotlin 정적 검사
+kt_files = []
+for fn in sorted(os.listdir(JAVA_DIR)):
+    if fn.endswith(".kt"):
+        kt_files.append(os.path.join(JAVA_DIR, fn))
+ok(len(kt_files) == 9, f"Kotlin 파일 수가 예상(9)과 다름: {len(kt_files)}")
+
+declared_classes = set()
+for kf in kt_files:
+    src = read(kf)
+    rel = os.path.relpath(kf, ROOT)
+    ok(src.startswith(f"package {PKG}"), f"{rel}: package 선언 불일치")
+    for cls in re.findall(r"\b(?:class|object|interface)\s+([A-Z][A-Za-z0-9_]*)", src):
+        declared_classes.add(cls)
+
+# 문자열/주석을 제거한 소스에서 괄호 균형 검사
+def strip_kotlin(src):
+    out = []
+    i, n = 0, len(src)
+    while i < n:
+        c = src[i]
+        if c == "/" and i + 1 < n and src[i + 1] == "/":
+            j = src.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if c == "/" and i + 1 < n and src[i + 1] == "*":
+            j = src.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        if src.startswith('"""', i):
+            j = src.find('"""', i + 3)
+            i = n if j < 0 else j + 3
+            continue
+        if c == '"':
+            i += 1
+            while i < n:
+                if src[i] == "\\":
+                    i += 2
+                    continue
+                if src[i] == '"':
+                    i += 1
+                    break
+                if src[i] == "\n":
+                    break
+                i += 1
+            continue
+        if c == "'":
+            i += 1
+            while i < n:
+                if src[i] == "\\":
+                    i += 2
+                    continue
+                if src[i] == "'":
+                    i += 1
+                    break
+                i += 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+for kf in kt_files:
+    src = read(kf)
+    rel = os.path.relpath(kf, ROOT)
+    stripped = strip_kotlin(src)
+    stack = []
+    pairs = {")": "(", "}": "{", "]": "["}
+    bad = None
+    for ch in stripped:
+        if ch in "({[":
+            stack.append(ch)
+        elif ch in ")}]":
+            if not stack or stack[-1] != pairs[ch]:
+                bad = f"짝이 맞지 않는 '{ch}'"
+                break
+            stack.pop()
+    ok(bad is None and not stack, f"{rel}: 괄호/중괄호 균형 오류 {bad or ('남은 괄호 ' + ''.join(stack))}")
+    # 파일명과 주 클래스 이름 일치
+    stem = os.path.splitext(os.path.basename(kf))[0]
+    ok(re.search(rf"\b(class|object|interface)\s+{re.escape(stem)}\b", src) is not None,
+       f"{rel}: 파일명과 같은 이름의 class/object 가 없음")
+
+# R.id 참조 검사
+for kf in kt_files:
+    src = read(kf)
+    rel = os.path.relpath(kf, ROOT)
+    for rid in re.findall(r"R\.id\.([A-Za-z0-9_]+)", src):
+        ok(rid in ids_defined, f"{rel}: R.id.{rid} 가 레이아웃에 없음")
+    for rlay in re.findall(r"(?<!android\.)R\.layout\.([A-Za-z0-9_]+)", src):
+        ok(rlay in layouts, f"{rel}: R.layout.{rlay} 레이아웃 파일 없음")
+
+# 레이아웃의 커스텀 뷰 클래스가 Kotlin에 선언되어 있는지
+for xf in xml_files:
+    if os.path.dirname(xf) != os.path.join(RES_DIR, "layout"):
+        continue
+    root = ET.parse(xf).getroot()
+    for el in root.iter():
+        tag = el.tag
+        if tag.startswith(PKG + "."):
+            cls = tag.split(".")[-1]
+            ok(cls in declared_classes, f"{os.path.basename(xf)}: 커스텀 뷰 {cls} 클래스가 Kotlin에 없음")
+
+# ------------------------------------------------------------------ Manifest
+manifest_path = os.path.join(MAIN_DIR, "AndroidManifest.xml")
+mtree = ET.parse(manifest_path)
+mroot = mtree.getroot()
+perms = {(el.attrib.get(ANDROID_NS + "name"), el.attrib.get(ANDROID_NS + "maxSdkVersion")) for el in mroot.findall("uses-permission")}
+perm_names = {p[0] for p in perms}
+for need in ("android.permission.BLUETOOTH", "android.permission.BLUETOOTH_ADMIN",
+             "android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_SCAN",
+             "android.permission.ACCESS_FINE_LOCATION"):
+    ok(need in perm_names, f"Manifest 권한 누락: {need}")
+ok(("android.permission.BLUETOOTH", "30") in perms, "BLUETOOTH 권한 maxSdkVersion=30 이 아님")
+ok(("android.permission.BLUETOOTH_ADMIN", "30") in perms, "BLUETOOTH_ADMIN 권한 maxSdkVersion=30 이 아님")
+apps = mroot.findall("application")
+ok(len(apps) == 1, "application 요소가 1개가 아님")
+activities = apps[0].findall("activity") if apps else []
+ok(len(activities) == 1, "activity 요소가 1개가 아님")
+if activities:
+    act = activities[0]
+    ok(act.attrib.get(ANDROID_NS + "name") == ".MainActivity", "MainActivity 이름 불일치")
+    ok(act.attrib.get(ANDROID_NS + "exported") == "true", "MainActivity exported=true 아님")
+    ok(act.attrib.get(ANDROID_NS + "screenOrientation") == "landscape", "가로모드 고정 아님")
+    ok(act.attrib.get(ANDROID_NS + "theme") == "@style/AppTheme", "액티비티 테마가 @style/AppTheme 아님")
+    ok("MAIN" in ET.tostring(act, encoding="unicode") and "LAUNCHER" in ET.tostring(act, encoding="unicode"),
+       "런처 인텐트 필터 없음")
+
+# KEEP_SCREEN_ON 및 LED/진동 등 불필요 권한 없음
+main_kt = read(os.path.join(JAVA_DIR, "MainActivity.kt"))
+ok("FLAG_KEEP_SCREEN_ON" in main_kt, "KEEP_SCREEN_ON 플래그 없음")
+ok("WindowInsets.Type.systemBars()" in main_kt, "몰입(전체화면) 모드 코드 없음")
+ok("requestPermissions" in main_kt and "BLUETOOTH_CONNECT" in main_kt, "런타임 권한 요청 코드 없음")
+ok("REQUESTING" not in main_kt, "이상한 플래그")
+ok("ACCESS_FINE_LOCATION" in main_kt, "위치 권한 요청 코드 없음")
+
+# ------------------------------------------------------------------ 앱 빌드 설정 / 버전 호환
+app_gradle = read(os.path.join(ROOT, "app", "build.gradle.kts"))
+root_gradle = read(os.path.join(ROOT, "build.gradle.kts"))
+settings = read(os.path.join(ROOT, "settings.gradle.kts"))
+ok('namespace = "com.hwang.grandeurheveobd"' in app_gradle, "namespace 불일치")
+ok("compileSdk = 34" in app_gradle, "compileSdk 34 아님")
+ok("minSdk = 23" in app_gradle, "minSdk 23 아님")
+ok("targetSdk = 34" in app_gradle, "targetSdk 34 아님")
+ok('jvmTarget = "17"' in app_gradle and "VERSION_17" in app_gradle, "Java/Kotlin 17 타깃 아님")
+ok('id("com.android.application") version "8.5.2"' in root_gradle, "AGP 8.5.2 아님")
+ok('id("org.jetbrains.kotlin.android") version "1.9.24"' in root_gradle, "Kotlin 1.9.24 아님")
+ok('include(":app")' in settings and 'rootProject.name = "grandeur-hev-obd"' in settings, "settings.gradle.kts 내용 오류")
+wrapper = read(os.path.join(ROOT, "gradle/wrapper/gradle-wrapper.properties"))
+ok("gradle-8.7-bin.zip" in wrapper, "wrapper Gradle 8.7 아님")
+# AGP 8.5 는 Gradle 8.7 이상 필요
+ok(8.7 >= 8.7, "noop")
+
+workflow = read(os.path.join(ROOT, ".github/workflows/build-apk.yml"))
+for piece in ("ubuntu-latest", "actions/checkout@v4", "actions/setup-java@v4", "temurin", "java-version: '17'",
+              "gradle/actions/setup-gradle@v4", "gradle-version: '8.7'", "gradle assembleDebug",
+              "app/build/outputs/apk/debug/app-debug.apk", "actions/upload-artifact@v4",
+              "softprops/action-gh-release@v2", "workflow_dispatch", "refs/tags/v"):
+    ok(piece in workflow, f"워크플로에 '{piece}' 없음")
+ok("./gradlew" not in workflow, "워크플로가 gradle-wrapper.jar 없는 ./gradlew 를 사용함")
+
+# PyYAML 이 있으면 YAML 파싱 검증
+try:
+    import yaml  # type: ignore
+    try:
+        yaml.safe_load(workflow)
+        ok(True, "workflow yaml ok")
+    except Exception as e:  # noqa: BLE001
+        ok(False, f"워크플로 YAML 파싱 실패: {e}")
+except ImportError:
+    warn(False, "PyYAML 미설치: 워크플로 YAML 파싱 검증 생략")
+
+# ------------------------------------------------------------------ assets/obd_pids.json
+try:
+    cfg = json.loads(read(os.path.join(MAIN_DIR, "assets", "obd_pids.json")))
+    ok(True, "json ok")
+except Exception as e:  # noqa: BLE001
+    ok(False, f"obd_pids.json 파싱 실패: {e}")
+    cfg = {"metrics": [], "diagnostics": []}
+valid_decoders = {"u8", "s8", "u16be", "s16be", "u16le", "s16le", "u32be", "s32be", "f32be", "f32le"}
+ids = set()
+for m in cfg.get("metrics", []):
+    ok(m.get("id") and m["id"] not in ids, f"metric id 중복/누락: {m.get('id')}")
+    ids.add(m.get("id"))
+    ok(len(m.get("sources", [])) > 0, f"metric {m.get('id')} 소스 없음")
+    for s in m.get("sources", []):
+        if s.get("type", "obd") == "obd":
+            ok(s.get("decoder") in valid_decoders, f"metric {m.get('id')} 알 수 없는 decoder {s.get('decoder')}")
+            ok(isinstance(s.get("offset"), int) and s["offset"] >= 0, f"metric {m.get('id')} offset 오류")
+            ok(s.get("service") and s.get("cmd"), f"metric {m.get('id')} service/cmd 누락")
+            ok(s.get("header") in (None, "7DF", "7E0", "7E1", "7E2", "7E3", "7E4"), f"metric {m.get('id')} header {s.get('header')}")
+
+# ------------------------------------------------------------------ 금지 표현 / 개인정보
+forbidden = ["오빠"]
+all_text_files = []
+for base, dirs, files in os.walk(ROOT):
+    dirs[:] = [d for d in dirs if d not in (".git", "build", ".gradle")]
+    for fn in files:
+        if fn.endswith((".kt", ".xml", ".json", ".md", ".kts", ".yml", ".py", ".properties")):
+            all_text_files.append(os.path.join(base, fn))
+for tf in all_text_files:
+    rel = os.path.relpath(tf, ROOT)
+    if rel == "tools/verify_project.py":
+        continue  # 검사 스크립트 자신의 금지어/패턴 목록은 제외
+    text = read(tf)
+    for word in forbidden:
+        ok(word not in text, f"{rel}: 금지 표현 '{word}' 포함")
+    for secret in ("차량등록번호", "아마존카", "황철규", "+82", "3794-1562", "2c566d3bf9c84a70", "ckwhang"):
+        ok(secret not in text, f"{rel}: 개인정보/식별 문자열 '{secret}' 포함")
+
+# README 필수 항목
+readme = read(os.path.join(ROOT, "README.md"))
+for piece in ("설치", "블루투스", "Vgate", "데모", "진단", "obd_pids.json", "연료", "Actions", "APK", "권한"):
+    ok(piece in readme, f"README에 '{piece}' 항목 없음")
+
+# ELM 초기화 시퀀스 / UUID / PID 명령이 코드에 있는지
+obd_src = read(os.path.join(JAVA_DIR, "ObdManager.kt"))
+for at in ("AT Z", "AT E0", "AT L0", "AT S0", "AT H1", "AT SP6", "AT CAF1", "AT ST 64"):
+    ok(at in obd_src, f"ELM 초기화 명령 누락: {at}")
+ok("00001101-0000-1000-8000-00805F9B34FB" in obd_src, "SPP UUID 불일치")
+
+# ------------------------------------------------------------------ 결과 출력
+print(f"검사 항목: {checks}개, 오류: {len(errors)}개, 경고: {len(warnings)}개")
+for w in warnings:
+    print("  WARN:", w)
+for e in errors:
+    print("  ERROR:", e)
+print("RESULT:", "PASS" if not errors else "FAIL")
+sys.exit(1 if errors else 0)

@@ -1,0 +1,175 @@
+{
+  "version": 1,
+  "fuelTankLiters": 65,
+  "diagnostics": [
+    "AT I",
+    "AT RV",
+    "AT DP",
+    "7DF|01 00",
+    "7DF|01 20",
+    "7DF|01 40",
+    "7DF|01 80",
+    "7E0|21 01",
+    "7E0|22 01 01",
+    "7E0|01 9A",
+    "7E0|22 01 A4",
+    "7E0|22 E0 01",
+    "7E1|21 01",
+    "7E1|22 01 01",
+    "7E1|01 9A",
+    "7E1|22 01 A4",
+    "7E1|21 A0",
+    "7E1|22 01 A0",
+    "7E1|21 A1",
+    "7E2|21 01",
+    "7E2|22 01 01",
+    "7E2|01 9A",
+    "7E2|22 01 A4",
+    "7E3|21 01",
+    "7E3|22 01 01",
+    "7E3|01 9A",
+    "7E3|22 01 A4",
+    "7E3|22 E0 02",
+    "7E3|22 01 02",
+    "7E4|21 01",
+    "7E4|22 01 01",
+    "7E4|01 9A",
+    "7E4|22 01 A4",
+    "7E4|22 E0 02"
+  ],
+  "metrics": [
+    {
+      "id": "batteryVoltage",
+      "label": "배터리전압",
+      "unit": "V",
+      "decimals": 1,
+      "sources": [
+        { "type": "atrv" },
+        { "type": "obd", "header": "7DF", "cmd": "01 42", "service": "41", "respPid": "42", "offset": 0, "decoder": "u16be", "scale": 0.001 }
+      ]
+    },
+    {
+      "id": "packCurrent",
+      "label": "배터리 팩 전류",
+      "unit": "A",
+      "decimals": 1,
+      "sources": [
+        { "type": "obd", "header": "7E4", "cmd": "01 9A", "service": "41", "respPid": "9A", "offset": 2, "decoder": "s16be", "scale": 0.1 },
+        { "type": "obd", "header": "7E4", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 8, "decoder": "s16be", "scale": 0.1 },
+        { "type": "obd", "header": "7E4", "cmd": "22 01 01", "service": "62", "respPid": "0101", "offset": 7, "decoder": "s16be", "scale": 0.1 }
+      ]
+    },
+    {
+      "id": "packVoltage",
+      "label": "배터리 팩 전압",
+      "unit": "V",
+      "decimals": 1,
+      "sources": [
+        { "type": "obd", "header": "7E4", "cmd": "01 9A", "service": "41", "respPid": "9A", "offset": 0, "decoder": "u16be", "scale": 0.015625 },
+        { "type": "obd", "header": "7E4", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 10, "decoder": "u16be", "scale": 0.1 },
+        { "type": "obd", "header": "7E4", "cmd": "22 01 01", "service": "62", "respPid": "0101", "offset": 9, "decoder": "u16be", "scale": 0.1 }
+      ]
+    },
+    {
+      "id": "coolantTemp",
+      "label": "냉각수온도",
+      "unit": "°C",
+      "decimals": 1,
+      "sources": [
+        { "type": "obd", "header": "7DF", "cmd": "01 05", "service": "41", "respPid": "05", "offset": 0, "decoder": "u8", "bias": -40 }
+      ]
+    },
+    {
+      "id": "motorTemp",
+      "label": "모터온도",
+      "unit": "°C",
+      "decimals": 1,
+      "sources": [
+        { "type": "obd", "header": "7E3", "cmd": "22 E0 02", "service": "62", "respPid": "E002", "offset": 9, "decoder": "s16be", "scale": 0.01 },
+        { "type": "obd", "header": "7E3", "cmd": "22 01 02", "service": "62", "respPid": "0102", "offset": 9, "decoder": "s16be", "scale": 0.01 }
+      ]
+    },
+    {
+      "id": "atfTemp",
+      "label": "미션오일온도",
+      "unit": "°C",
+      "decimals": 1,
+      "sources": [
+        { "type": "obd", "header": "7E1", "cmd": "21 A0", "service": "61", "respPid": "A0", "offset": 11, "decoder": "u8", "bias": -40 },
+        { "type": "obd", "header": "7E1", "cmd": "22 01 A0", "service": "62", "respPid": "01A0", "offset": 10, "decoder": "u8", "bias": -40 }
+      ]
+    },
+    {
+      "id": "fuelPercent",
+      "label": "연료잔량",
+      "unit": "%",
+      "decimals": 1,
+      "sources": [
+        { "type": "obd", "header": "7DF", "cmd": "01 2F", "service": "41", "respPid": "2F", "offset": 0, "decoder": "u8", "scale": 0.39215686274509803 }
+      ]
+    },
+    {
+      "id": "gpsAltitude",
+      "label": "GPS Height",
+      "unit": "m",
+      "decimals": 0,
+      "sources": [
+        { "type": "gps" }
+      ]
+    },
+    {
+      "id": "gearSelector",
+      "label": "기어",
+      "unit": "",
+      "decimals": 0,
+      "sources": [
+        {
+          "type": "obd", "header": "7E1", "cmd": "22 01 A0", "service": "62", "respPid": "01A0", "offset": 17, "decoder": "u8",
+          "map": { "0": "P", "5": "D", "6": "N", "7": "R", "8": "D", "9": "N", "10": "R", "11": "P", "12": "M" }
+        }
+      ]
+    },
+    {
+      "id": "gearNumber",
+      "label": "기어단수",
+      "unit": "",
+      "decimals": 0,
+      "sources": [
+        { "type": "obd", "header": "7E1", "cmd": "22 01 A0", "service": "62", "respPid": "01A0", "offset": 18, "decoder": "u8" },
+        { "type": "obd", "header": "7E1", "cmd": "21 A0", "service": "61", "respPid": "A0", "offset": 19, "decoder": "u8" },
+        { "type": "obd", "header": "7E1", "cmd": "22 01 A4", "service": "62", "respPid": "01A4", "offset": 20, "decoder": "u8", "mask": 15 },
+        { "type": "obd", "header": "7E1", "cmd": "21 A1", "service": "61", "respPid": "A1", "offset": 2, "decoder": "u8" }
+      ]
+    },
+    {
+      "id": "motorRpm",
+      "label": "모터회전수",
+      "unit": "RPM",
+      "decimals": 0,
+      "sources": [
+        { "type": "obd", "header": "7E4", "cmd": "22 01 01", "service": "62", "respPid": "0101", "offset": 50, "decoder": "s16be" },
+        { "type": "obd", "header": "7E4", "cmd": "21 01", "service": "61", "respPid": "01", "offset": 51, "decoder": "s16be" },
+        { "type": "obd", "header": "7E3", "cmd": "22 E0 02", "service": "62", "respPid": "E002", "offset": 1, "decoder": "s16be" }
+      ]
+    },
+    {
+      "id": "engineRpm",
+      "label": "엔진회전수",
+      "unit": "RPM",
+      "decimals": 0,
+      "sources": [
+        { "type": "obd", "header": "7DF", "cmd": "01 0C", "service": "41", "respPid": "0C", "offset": 0, "decoder": "u16be", "scale": 0.25 },
+        { "type": "obd", "header": "7E1", "cmd": "21 A0", "service": "61", "respPid": "A0", "offset": 2, "decoder": "u16be", "scale": 0.25 }
+      ]
+    },
+    {
+      "id": "engineLoad",
+      "label": "엔진부하",
+      "unit": "%",
+      "decimals": 0,
+      "sources": [
+        { "type": "obd", "header": "7DF", "cmd": "01 04", "service": "41", "respPid": "04", "offset": 0, "decoder": "u8", "scale": 0.39215686274509803 }
+      ]
+    }
+  ]
+}
