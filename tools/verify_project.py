@@ -325,8 +325,8 @@ ok("compileSdk = 34" in app_gradle, "compileSdk 34 아님")
 ok("minSdk = 23" in app_gradle, "minSdk 23 아님")
 ok("targetSdk = 34" in app_gradle, "targetSdk 34 아님")
 ok('jvmTarget = "17"' in app_gradle and "VERSION_17" in app_gradle, "Java/Kotlin 17 타깃 아님")
-ok("versionCode = 8" in app_gradle, "versionCode 8 아님")
-ok('versionName = "1.4.2"' in app_gradle, "versionName 1.4.2 아님")
+ok("versionCode = 9" in app_gradle, "versionCode 9 아님")
+ok('versionName = "1.4.3"' in app_gradle, "versionName 1.4.3 아님")
 ok('id("com.android.application") version "8.5.2"' in root_gradle, "AGP 8.5.2 아님")
 ok('id("org.jetbrains.kotlin.android") version "1.9.24"' in root_gradle, "Kotlin 1.9.24 아님")
 ok('include(":app")' in settings and 'rootProject.name = "grandeur-hev-obd"' in settings, "settings.gradle.kts 내용 오류")
@@ -394,6 +394,16 @@ if len(_mt) == 2:
     ok((_p2.get("header"), _p2.get("cmd"), _p2.get("service"), _p2.get("respPid"), _p2.get("offset"), _p2.get("decoder")) ==
        ("7E3", "21 01", "61", "01", 8, "u8"), f"motorTemp 폴백 소스 불일치: {_p2}")
     ok(float(_p2.get("bias", 0.0)) == -40, "motorTemp 폴백 bias -40 아님")
+# v1.4.3: TCU 모터회전수 스케일 0.25 (÷4) 확정 — 7E1 22 01 A0 pt[28:30] u16be
+_mr = next((m for m in cfg.get("metrics", []) if m.get("id") == "motorRpm"), {})
+_mr_srcs = _mr.get("sources", [])
+ok(len(_mr_srcs) == 1, f"motorRpm 소스가 1개가 아님: {len(_mr_srcs)}")
+if _mr_srcs:
+    _r = _mr_srcs[0]
+    ok((_r.get("header"), _r.get("cmd"), _r.get("service"), _r.get("respPid"), _r.get("offset"), _r.get("decoder")) ==
+       ("7E1", "22 01 A0", "62", "01A0", 28, "u16be"), f"motorRpm 소스 불일치: {_r}")
+    ok(float(_r.get("scale", 1.0)) == 0.25, f"motorRpm scale 이 0.25(÷4)가 아님: {_r.get('scale')}")
+    ok(float(_r.get("bias", 0.0)) == 0.0, f"motorRpm bias 가 0 이 아님: {_r.get('bias')}")
 
 # ------------------------------------------------------------------ 금지 표현 / 개인정보
 forbidden = ["오빠"]

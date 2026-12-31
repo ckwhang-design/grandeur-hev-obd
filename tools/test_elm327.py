@@ -337,6 +337,17 @@ RAW_7E1_2201A0_1126 = "\r".join([
     "7E92674DE8E661111AA",
 ]) + "\r\r>"
 
+# v1.4.3: 2026-12-31 11:50:36 실차 스캔의 7E1 | 22 01 A0 응답 (R 서행 — pt[28:30]=0x025D=605)
+RAW_7E1_2201A0_1150 = "\r".join([
+    "7E9102F6201A0FF3FDF",
+    "7E92180000001000002",
+    "7E9225F00B34F0D3900",
+    "7E923000000070E00FF",
+    "7E924F0C0F300025D02",
+    "7E9255D00008ACD91E6",
+    "7E92674DE8E661111AA",
+]) + "\r\r>"
+
 # v1.4: 5개 실차 스캔(10:32 / 11:23 / 11:24 / 11:26 / 12:14)의 7E4 21 01 응답 중 11:26 · 12:14 프레임
 RAW_7E4_2101_1126 = "\r".join([
     "7EC103D6101FFFFFFFF",
@@ -413,6 +424,15 @@ def gear_raw(pt20, pt21):
     data[21] = int(pt21) & 0xFF
     payload = bytes.fromhex("62 01 A0") + bytes(data)
     return "\r".join(iso_tp_frames("7E9", payload)) + "\r>"
+
+
+def motor_rpm_raw(raw16):
+    """7E1 22 01 A0 응답의 pt[28:30] 만 지정해 합성한다 (v1.4.3 모터회전수 ×0.25 검증용)."""
+    data = bytearray(44)
+    data[28:30] = int(raw16).to_bytes(2, "big")
+    payload = bytes.fromhex("62 01 A0") + bytes(data)
+    raw = "\r".join(iso_tp_frames("7E9", payload)) + "\r>"
+    return metric_value("motorRpm", raw, "7E1")
 
 
 def gear_text(raw, request_header="7E1"):
@@ -711,19 +731,20 @@ def t_real_7E1_2201A0_tcu_atf_temp_and_gear():
 
 @test
 def t_v13_motor_rpm_from_tcu_1126():
-    # v1.3: 모터회전수 기본 소스 = 7E1 | 22 01 A0 pt[28:30] uint16 big-endian (scale 1.0)
+    # v1.3: 모터회전수 기본 소스 = 7E1 | 22 01 A0 pt[28:30] uint16 big-endian
+    # v1.4.3: scale 0.25 (÷4) — 1126 raw 0x0185=389 × 0.25 = 97.25 RPM
     assert len(METRICS["motorRpm"]["sources"]) == 1
     mr = METRICS["motorRpm"]["sources"][0]
     assert (mr["header"], mr["cmd"], mr["service"], mr["respPid"], mr["offset"], mr["decoder"]) == \
         ("7E1", "22 01 A0", "62", "01A0", 28, "u16be"), mr
-    assert float(mr.get("scale", 1.0)) == 1.0
-    # 1126 실제 프레임: pt[28:30]=0x0185=389 RPM (pt[9:11]=0x0186=390 동반 변화)
+    assert float(mr.get("scale", 1.0)) == 0.25
+    # 1126 실제 프레임: pt[28:30]=0x0185=389 → ×0.25 = 97.25 RPM (pt[9:11]=0x0186=390 동반 변화)
     msgs = parse(RAW_7E1_2201A0_1126, "7E1")
     payload = msgs[0][1]
     assert payload[:3] == bytes.fromhex("62 01 A0") and len(payload) == 47
     assert payload[3 + 28:3 + 30] == bytes.fromhex("01 85")
     assert payload[3 + 9:3 + 11] == bytes.fromhex("01 86")
-    approx(metric_value("motorRpm", RAW_7E1_2201A0_1126, "7E1"), 389.0, 1e-9)
+    approx(metric_value("motorRpm", RAW_7E1_2201A0_1126, "7E1"), 97.25, 1e-9)
     # 1032_P / 1123 / 1124 / 1125_40 / 1125_57 은 0
     for raw in (RAW_7E1_2201A0, RAW_7E1_2201A0_1123, RAW_7E1_2201A0_1124,
                 RAW_7E1_2201A0_1125_40, RAW_7E1_2201A0_1125_57):
@@ -741,6 +762,41 @@ def t_v13_motor_rpm_from_tcu_1126():
         for src in METRICS[mid]["sources"]:
             shared.add((src["header"], src["cmd"]))
     assert shared == {("7E1", "22 01 A0")}, shared
+
+
+@test
+def t_v143_motor_rpm_scale_025_div4():
+    # v1.4.3: 2026-12-31 13:41 실차 사진 2장으로 TCU 7E1 22 01 A0 pt[28:30] 스케일 = 0.25 (÷4) 확정
+    #   D1 가속(엔진부하 71%): raw 6875 × 0.25 = 1718.75 RPM ≈ 엔진 1737 RPM (오차 ~1%)
+    #   D1 감속/분리(엔진부하 0%): raw 3655 × 0.25 = 913.75 RPM (엔진 아이들 608 RPM, 클러치 분리)
+    mr = METRICS["motorRpm"]["sources"][0]
+    assert float(mr.get("scale", 1.0)) == 0.25 and float(mr.get("bias", 0.0)) == 0.0, mr
+    assert METRICS["motorRpm"]["decimals"] == 0 and METRICS["motorRpm"]["unit"] == "RPM"
+    # 11:26 R RAW: pt[28:30]=0x0185(389) → 97.25 RPM
+    assert parse(RAW_7E1_2201A0_1126, "7E1")[0][1][3 + 28:3 + 30] == bytes.fromhex("01 85")
+    approx(metric_value("motorRpm", RAW_7E1_2201A0_1126, "7E1"), 97.25, 1e-9)
+    # 11:50 R 서행 RAW: pt[28:30]=0x025D(605) → 151.25 RPM (기어는 R: pt[20]=0x07/pt[21]=0x0E)
+    p50 = parse(RAW_7E1_2201A0_1150, "7E1")[0][1]
+    assert len(p50) == 47 and p50[3 + 28:3 + 30] == bytes.fromhex("02 5D")
+    assert p50[3 + 20] == 0x07 and p50[3 + 21] == 0x0E
+    approx(metric_value("motorRpm", RAW_7E1_2201A0_1150, "7E1"), 151.25, 1e-9)
+    assert gear_text(RAW_7E1_2201A0_1150) == "R"
+    # 실차 사진 2장의 화면 raw 값(수정 전 scale 1.0 표시값) → ×0.25
+    approx(motor_rpm_raw(6875), 1718.75, 1e-9)
+    approx(motor_rpm_raw(3655), 913.75, 1e-9)
+    assert 6875 == 0x1ADB and 3655 == 0x0E47
+    # D1 가속: 모터 1718.75 vs 엔진 1737 RPM (오차 약 1%)
+    eng_accel = metric_value("engineRpm", "7E8 04 41 0C 1B 24\r>", "7DF")
+    approx(eng_accel, 1737.0, 1e-9)
+    assert abs(1718.75 - eng_accel) / eng_accel < 0.02
+    # D1 감속/분리: 913.75 vs 엔진 아이들 608 RPM (클러치 분리 — 값이 다름)
+    eng_idle = metric_value("engineRpm", "7E8 04 41 0C 09 80\r>", "7DF")
+    approx(eng_idle, 608.0, 1e-9)
+    assert abs(913.75 - eng_idle) > 100
+    # 0 은 그대로 0
+    approx(motor_rpm_raw(0), 0.0, 1e-9)
+    # 최댓값 경계: 0xFFFF(65535) × 0.25 = 16383.75 (범위 제한 없음)
+    approx(motor_rpm_raw(0xFFFF), 16383.75, 1e-9)
 
 
 @test
@@ -927,7 +983,7 @@ def t_config_sanity():
     # v1.3 실차 보정값 고정 (회귀 방지)
     mr = METRICS["motorRpm"]["sources"][0]
     assert (mr["header"], mr["cmd"], mr["offset"], mr["decoder"]) == ("7E1", "22 01 A0", 28, "u16be")
-    assert float(mr.get("scale", 1.0)) == 1.0
+    assert float(mr.get("scale", 1.0)) == 0.25
     gs = METRICS["gearSelector"]["sources"][0]
     gn = METRICS["gearNumber"]["sources"][0]
     assert (gs["header"], gs["cmd"], gs["offset"], gs["decoder"]) == ("7E1", "22 01 A0", 20, "u8")
