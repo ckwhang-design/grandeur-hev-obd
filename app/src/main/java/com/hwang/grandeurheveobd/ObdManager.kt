@@ -232,11 +232,6 @@ class ObdManager(
         val s = device.createRfcommSocketToServiceRecord(SPP_UUID)
         socket = s
         s.connect()
-        try {
-            s.soTimeout = 200
-        } catch (e: Exception) {
-            // 무시
-        }
         input = s.inputStream
         output = s.outputStream
         connected = true
