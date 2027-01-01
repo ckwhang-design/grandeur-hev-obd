@@ -351,6 +351,22 @@ ok(obd_mgr_kt.find("if (gpsVal != null && nowMs - latestGpsAltitudeAt <= GPS_FRE
    obd_mgr_kt.find("if (netVal != null && nowMs - latestNetworkAltitudeAt <= GPS_FRESH_MS) return netVal"),
    "readGpsAltitude 에서 GPS 우선 반환이 네트워크 반환보다 먼저가 아님")
 ok("private val networkListener = object : LocationListener" in obd_mgr_kt, "ObdManager 에 networkListener 없음")
+# v1.4.9: API 23~28 에서는 LocationListener 의 onStatusChanged/onProviderEnabled/onProviderDisabled 가 추상 메서드라
+# 구현하지 않으면 프로바이더 상태 변화 시 AbstractMethodError 로 크래시한다 → 두 리스너 모두에 명시 구현(빈 본문).
+ok("import android.os.Bundle" in obd_mgr_kt, "ObdManager 에 import android.os.Bundle 없음 (v1.4.9)")
+ok(obd_mgr_kt.count("override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?)") == 2,
+   "ObdManager 의 gpsListener·networkListener 모두에 onStatusChanged(provider: String?, status: Int, extras: Bundle?) 구현이 있어야 함 (v1.4.9)")
+ok(obd_mgr_kt.count("override fun onProviderEnabled(provider: String)") == 2,
+   "ObdManager 의 gpsListener·networkListener 모두에 onProviderEnabled(provider: String) 구현이 있어야 함 (v1.4.9)")
+ok(obd_mgr_kt.count("override fun onProviderDisabled(provider: String)") == 2,
+   "ObdManager 의 gpsListener·networkListener 모두에 onProviderDisabled(provider: String) 구현이 있어야 함 (v1.4.9)")
+ok(obd_mgr_kt.count("@Deprecated(\"Deprecated in Java\")") == 2,
+   "ObdManager 의 두 onStatusChanged 에 @Deprecated(\"Deprecated in Java\") 표기가 있어야 함 (v1.4.9)")
+_gps_block = obd_mgr_kt[obd_mgr_kt.find("private val gpsListener = object : LocationListener"):obd_mgr_kt.find("private val networkListener = object : LocationListener")]
+_net_block = obd_mgr_kt[obd_mgr_kt.find("private val networkListener = object : LocationListener"):obd_mgr_kt.find("val isConnected: Boolean")]
+for _nm, _blk in (("gpsListener", _gps_block), ("networkListener", _net_block)):
+    for _meth in ("onStatusChanged", "onProviderEnabled", "onProviderDisabled", "onLocationChanged"):
+        ok(f"override fun {_meth}" in _blk, f"{_nm} 에 {_meth} 구현이 없음 (v1.4.9)")
 ok("override fun onLocationChanged(loc: Location)" in obd_mgr_kt and "loc.hasAltitude()" in obd_mgr_kt,
    "ObdManager 에 onLocationChanged(loc) hasAltitude 고도 저장 없음")
 ok("private fun isProviderEnabledSafe(lm: LocationManager, provider: String): Boolean" in obd_mgr_kt and
@@ -410,8 +426,8 @@ ok("compileSdk = 34" in app_gradle, "compileSdk 34 아님")
 ok("minSdk = 23" in app_gradle, "minSdk 23 아님")
 ok("targetSdk = 34" in app_gradle, "targetSdk 34 아님")
 ok('jvmTarget = "17"' in app_gradle and "VERSION_17" in app_gradle, "Java/Kotlin 17 타깃 아님")
-ok("versionCode = 14" in app_gradle, "versionCode 14 아님")
-ok('versionName = "1.4.8"' in app_gradle, "versionName 1.4.8 아님")
+ok("versionCode = 15" in app_gradle, "versionCode 15 아님")
+ok('versionName = "1.4.9"' in app_gradle, "versionName 1.4.9 아님")
 ok('id("com.android.application") version "8.5.2"' in root_gradle, "AGP 8.5.2 아님")
 ok('id("org.jetbrains.kotlin.android") version "1.9.24"' in root_gradle, "Kotlin 1.9.24 아님")
 ok('include(":app")' in settings and 'rootProject.name = "grandeur-hev-obd"' in settings, "settings.gradle.kts 내용 오류")

@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Bundle
 import android.os.Looper
 import java.io.IOException
 import java.io.InputStream
@@ -70,12 +71,34 @@ class ObdManager(
     @Volatile
     private var latestNetworkAltitudeAt: Long = 0L
 
+    // v1.4.9: LocationListener.onStatusChanged / onProviderEnabled / onProviderDisabled 는
+    // Android 10(API 29)부터 default 메서드가 되었다. compileSdk 34 로 컴파일하면 이 셋을 비워 둔
+    // 구현도 컴파일에 통과하지만, Android 6.0~9.0(API 23~28) 기기에서는 추상 메서드로 남아 있어
+    // 프로바이더 상태가 바뀔 때마다(예: GPS 신호 획득/상실, GPS 켜고 끔) 호출 지점에서
+    // AbstractMethodError 로 앱이 즉시 강제 종료된다(노트4 주행 중 반복 종료의 원인).
+    // → 두 리스너 모두 세 메서드를 명시적으로 구현(빈 본문)해 API 23~28 에서도 안전하게 한다.
     private val gpsListener = object : LocationListener {
         override fun onLocationChanged(loc: Location) {
             if (loc.hasAltitude()) {
                 latestGpsAltitude = loc.altitude
                 latestGpsAltitudeAt = System.currentTimeMillis()
             }
+        }
+
+        // v1.4.9: API 23~28 에서 추상 메서드 — 구현하지 않으면 AbstractMethodError 로 크래시한다.
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {
+            // 프로바이더 상태 변화(사용 가능/일시 불가 등)는 고도 갱신에 쓰지 않으므로 빈 본문
+        }
+
+        // v1.4.9: API 23~28 에서 추상 메서드 — 구현하지 않으면 AbstractMethodError 로 크래시한다.
+        override fun onProviderEnabled(provider: String) {
+            // 프로바이더 활성화 이벤트는 고도 갱신에 쓰지 않으므로 빈 본문
+        }
+
+        // v1.4.9: API 23~28 에서 추상 메서드 — 구현하지 않으면 AbstractMethodError 로 크래시한다.
+        override fun onProviderDisabled(provider: String) {
+            // 프로바이더 비활성화 이벤트는 고도 갱신에 쓰지 않으므로 빈 본문
         }
     }
 
@@ -85,6 +108,22 @@ class ObdManager(
                 latestNetworkAltitude = loc.altitude
                 latestNetworkAltitudeAt = System.currentTimeMillis()
             }
+        }
+
+        // v1.4.9: API 23~28 에서 추상 메서드 — 구현하지 않으면 AbstractMethodError 로 크래시한다.
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {
+            // 프로바이더 상태 변화(사용 가능/일시 불가 등)는 고도 갱신에 쓰지 않으므로 빈 본문
+        }
+
+        // v1.4.9: API 23~28 에서 추상 메서드 — 구현하지 않으면 AbstractMethodError 로 크래시한다.
+        override fun onProviderEnabled(provider: String) {
+            // 프로바이더 활성화 이벤트는 고도 갱신에 쓰지 않으므로 빈 본문
+        }
+
+        // v1.4.9: API 23~28 에서 추상 메서드 — 구현하지 않으면 AbstractMethodError 로 크래시한다.
+        override fun onProviderDisabled(provider: String) {
+            // 프로바이더 비활성화 이벤트는 고도 갱신에 쓰지 않으므로 빈 본문
         }
     }
 
